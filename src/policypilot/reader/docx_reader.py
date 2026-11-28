@@ -1,0 +1,58 @@
+import re
+from pathlib import Path
+
+from docx import Document
+from docx.document import Document as DocxDocument
+
+KEY_LINE = re.compile(r"^([A-Za-z][A-Za-z /()&-]{0,39}):\s*(.+)$")
+TABLE_EXPECTED_HEADER = ["Document ID", "Memo ID"]
+LINE_EXPECTED_HEADER = ["Version", "Document ID", "Memo ID"]
+
+
+def read_header(doc_path: Path) -> dict[str, str] | None:
+    if not doc_path.exists():
+        raise FileNotFoundError(f"Header file not found: {doc_path}")
+    doc = Document(doc_path)
+    table_dict = _header_from_table(doc)
+    if table_dict is not None:
+        return table_dict
+    else:
+        return _header_from_lines(doc)
+
+
+def _header_from_table(doc: DocxDocument) -> dict[str, str] | None:
+    for table in doc.tables:
+        # check if for rows to have one of the TABLE_EXPECTED_HEADER header as key
+        if len(table.rows) >= 2 and any(
+            row.cells[0].text.strip() in TABLE_EXPECTED_HEADER for row in table.rows[1:]
+        ):
+            header = {}
+            for row in table.rows[1:]:
+                row_key = row.cells[0].text
+                row_value = row.cells[1].text
+                header[row_key.strip()] = row_value.strip()
+            return header
+    return None
+
+
+def _header_from_lines(doc: DocxDocument) -> dict[str, str] | None:
+    doc_para = doc.paragraphs
+    lines = [p.text.strip() for p in doc_para if p.text.strip()]
+    header = {}
+    for line in lines[:10]:
+        parsed = _parse_key_line(line)
+        if parsed:
+            key, value = parsed
+            header[key] = value
+        elif header:
+            break
+    if any(f in header for f in LINE_EXPECTED_HEADER):
+        return header
+    return None
+
+
+def _parse_key_line(line: str) -> tuple[str, str] | None:
+    matched = KEY_LINE.match(line)
+    if matched:
+        return (matched.group(1), matched.group(2))
+    return None
