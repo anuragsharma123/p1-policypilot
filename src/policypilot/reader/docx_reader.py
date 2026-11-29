@@ -52,7 +52,7 @@ def _header_from_lines(doc: DocxDocument) -> dict[str, str] | None:
 
 
 def _parse_key_line(line: str) -> tuple[str, str] | None:
-    matched = KEY_LINE.match(line)
+    matched = KEY_LINE.match(line.strip())
     if matched:
         return (matched.group(1), matched.group(2))
     return None
