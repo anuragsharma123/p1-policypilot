@@ -45,7 +45,7 @@ def test_eml_header(corpus_records):
         corpus_records,
         Path("email/2024-07/EML-012 Letters still going by mail-.eml"),
     )
-    assert found.header is None
+    assert found.header["Document ID"] == "EML-012"
 
 
 def test_docx_header_count(corpus_records):
@@ -73,3 +73,12 @@ def test_html_header_count(corpus_records):
         if record.path.suffix == ".html" and record.header is not None
     )
     assert count == 98
+
+
+def test_eml_header_count(corpus_records):
+    count = sum(
+        1
+        for record in corpus_records
+        if record.path.suffix == ".eml" and record.header is not None
+    )
+    assert count == 20

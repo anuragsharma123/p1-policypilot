@@ -1,11 +1,18 @@
 from policypilot.model import FileRecord
-from policypilot.reader import docx_reader, html_reader, md_reader, pdf_reader
+from policypilot.reader import (
+    docx_reader,
+    eml_reader,
+    html_reader,
+    md_reader,
+    pdf_reader,
+)
 
 READERS = {
     ".docx": docx_reader.read_header,
     ".pdf": pdf_reader.read_header,
     ".md": md_reader.read_header,
     ".html": html_reader.read_header,
+    ".eml": eml_reader.read_header,
 }
 
 
