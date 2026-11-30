@@ -64,3 +64,12 @@ def test_pdf_header_count(corpus_records):
         if record.path.suffix == ".pdf" and record.header is not None
     )
     assert count == 59
+
+
+def test_html_header_count(corpus_records):
+    count = sum(
+        1
+        for record in corpus_records
+        if record.path.suffix == ".html" and record.header is not None
+    )
+    assert count == 98
