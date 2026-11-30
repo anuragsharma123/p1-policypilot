@@ -13,9 +13,9 @@ def read_header(eml_path: Path) -> dict[str, str] | None:
     headers = {}
     with open(eml_path, "rb") as f:
         msg = BytesParser(policy=policy.default).parse(f)
-        for key, value in msg.items():
-            if key in FIELDS_TO_READ:
-                headers[key] = str(value).strip()
+    for key, value in msg.items():
+        if key in FIELDS_TO_READ:
+            headers[key] = str(value).strip()
     matched = EML_ID.search(eml_path.name)
     if matched:
         headers["Document ID"] = matched.group(1)
