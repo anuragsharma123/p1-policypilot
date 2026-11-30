@@ -27,3 +27,33 @@ def parse_version(raw: str) -> int | None:
     if matched:
         return int(matched.group(1))
     return None
+
+
+def pick_valid_from(header: dict[str, str]) -> date | None:
+    date_priority_order: list[tuple[int, str]] = []
+    for key, value in header.items():
+        # date returns None if not of matching date header key
+        priority = _date_priority(key)
+        if priority is not None:
+            date_priority_order.append((priority, value))
+    if date_priority_order:
+        _, value = min(date_priority_order)
+        return parse_date(value)
+    return None
+
+
+def _date_priority(label: str) -> int | None:
+    key = label.lower().replace(" ", "")
+    match key:
+        case s if (
+            s.startswith(("effective", "edition")) or s == "version_effective_date"
+        ):
+            return 1
+        case s if s.startswith("issue"):
+            return 2
+        case s if s.startswith("meetingdate"):
+            return 3
+        case s if s == "date":
+            return 4
+        case _:
+            return None
