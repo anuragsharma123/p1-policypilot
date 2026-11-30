@@ -2,7 +2,7 @@ import re
 from datetime import date, datetime
 from email.utils import parsedate_to_datetime
 
-from policypilot.model import FileRecord
+from policypilot.model import FileRecord, NormalizedRecord
 
 DATE_FORMATS = ["%Y-%m-%d", "%B %d, %Y"]
 
@@ -71,3 +71,21 @@ def make_doc_id(record: FileRecord) -> str | None:
         if len(path_break) >= 4:
             return f"{path_break[1].upper()}-{path_break[2].upper()}"
     return None
+
+
+def normalize(record: FileRecord) -> NormalizedRecord:
+
+    header = record.header or {}
+    version = None
+    if "Version" in header:
+        version = parse_version(header["Version"])
+    normalize_record = NormalizedRecord(
+        file=record,
+        doc_id=make_doc_id(record),
+        version=version,
+        valid_from=pick_valid_from(header),
+        owner=header.get("Owner"),
+        title=header.get("Title") or header.get("title") or header.get("Subject"),
+        replaces=header.get("Replaces"),
+    )
+    return normalize_record
