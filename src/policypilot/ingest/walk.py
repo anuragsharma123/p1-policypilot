@@ -41,6 +41,7 @@ def walk(root: Path) -> tuple[list[FileRecord], list[Path]]:
             hash256 = hashlib.sha256(path.read_bytes()).hexdigest()
             source_name, official = classified
             newfile = FileRecord(
+                root=root,
                 path=rel_ref,
                 sha256=hash256,
                 source_system=source_name,
