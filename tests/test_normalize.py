@@ -1,6 +1,49 @@
 from datetime import date
+from pathlib import Path
 
-from policypilot.ingest.normalize import parse_date, parse_version, pick_valid_from
+from policypilot.ingest.normalize import (
+    make_doc_id,
+    parse_date,
+    parse_version,
+    pick_valid_from,
+)
+from policypilot.model import FileRecord
+
+
+def _record(path: str, header: dict[str, str] | None) -> FileRecord:
+    return FileRecord(
+        root=Path("data/corpus"),
+        path=Path(path),
+        sha256="x",
+        source_system="test",
+        is_official=True,
+        header=header,
+    )
+
+
+SOP_RECORD = _record(
+    "sharepoint/Disputes Ops Library/Procedures/_Versions/CPS-SOP-211 Provisional Credit v1.docx",
+    {"Document ID": "CPS-SOP-211", "Version": "1.0"},
+)
+
+MEMO_RECORD = _record(
+    "sharepoint/Disputes Ops Library/Memos and Bulletins/2018/MEMO-2018-05.docx",
+    {"Memo ID": "MEMO-2018-05", "Subject": "Reminder: oral notices start the clock"},
+)
+
+REG_RECORD = FileRecord(
+    root=Path("data/real"),
+    path=Path("regulations/reg-e/1005.11/2017-01-01.md"),
+    sha256="x",
+    source_system="eCFR",
+    is_official=True,
+    header={"regulation": "reg-e", "section": "1005.11"},
+)
+
+NO_ID_RECORD = _record(
+    "sharepoint/Disputes Ops Library/Scripts and Letters/LTR-03.docx",
+    {"Version": "2"},
+)
 
 
 def test_date_parsing_iso():
@@ -87,3 +130,23 @@ def test_pick_date_missing_date():
 def test_pick_date_email_date():
     t = pick_valid_from({"Date": "Mon, 09 Jul 2018 04:18:00 -0000"})
     assert t == date(2018, 7, 9)
+
+
+def test_sop_doc_id():
+    t = make_doc_id(SOP_RECORD)
+    assert t == "CPS-SOP-211"
+
+
+def test_memo_doc_id():
+    t = make_doc_id(MEMO_RECORD)
+    assert t == "MEMO-2018-05"
+
+
+def test_reg_doc_id():
+    t = make_doc_id(REG_RECORD)
+    assert t == "REG-E-1005.11"
+
+
+def test_no_doc_id():
+    t = make_doc_id(NO_ID_RECORD)
+    assert t is None

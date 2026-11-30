@@ -2,6 +2,8 @@ import re
 from datetime import date, datetime
 from email.utils import parsedate_to_datetime
 
+from policypilot.model import FileRecord
+
 DATE_FORMATS = ["%Y-%m-%d", "%B %d, %Y"]
 
 VERSION_FORMAT = re.compile(r"^(\d+)(?:\.0)?$")
@@ -57,3 +59,15 @@ def _date_priority(label: str) -> int | None:
             return 4
         case _:
             return None
+
+
+def make_doc_id(record: FileRecord) -> str | None:
+    if record.header and "Document ID" in record.header:
+        return record.header["Document ID"]
+    elif record.header and "Memo ID" in record.header:
+        return record.header["Memo ID"]
+    elif record.source_system == "eCFR" and record.path.suffix.lower() == ".md":
+        path_break = record.path.parts
+        if len(path_break) >= 4:
+            return f"{path_break[1].upper()}-{path_break[2].upper()}"
+    return None
