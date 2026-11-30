@@ -1,6 +1,6 @@
 from datetime import date
 
-from policypilot.ingest.normalize import parse_date
+from policypilot.ingest.normalize import parse_date, parse_version
 
 
 def test_date_parsing_iso():
@@ -25,4 +25,33 @@ def test_date_parsing_null_date():
 
 def test_date_parsing_non_date():
     t = parse_date("Active")
+    assert t is None
+
+
+def test_version_parsing_int():
+    t = parse_version("1")
+    assert t == 1
+    t = parse_version("2")
+    assert t == 2
+
+
+def test_version_parsing_int_zero_format():
+    t = parse_version("1.0")
+    assert t == 1
+    t = parse_version("2.0")
+    assert t == 2
+
+
+def test_version_parsing_pure_float():
+    t = parse_version("2.5")
+    assert t is None
+
+
+def test_version_parsing_non_int():
+    t = parse_version("v2")
+    assert t is None
+
+
+def test_version_parsing_empty():
+    t = parse_version("")
     assert t is None
