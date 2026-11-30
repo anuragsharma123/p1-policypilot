@@ -73,7 +73,7 @@ The proposed system should help resolve the dispute in a case by providing the r
 ### Rules that decide how the agent responds to questions
 
 1. When a piece of information is present in multiple sources, this is the precedence the agent should follow. For example, an effective date may be present in a policy, a change event or a memo.
-Source precedence: Change feed > Header in the file > Registry (if no other option is present)
+Source precedence: Change feed > Header in the file > Registry (if no other option is present). The precedence also applies when two source have a value. Version defaults to 1 if its not present any where (e.g. emails). Dates will not be set a default value if not present at any source (e.g. IA-2025-02). Defaults and missing values are written to the reconciliation log for review.
 
 Example
 Change feed:  (effective_from in events.jsonl)   ← CPS-SOP-211 v3: effective_from 2026-12-01 
@@ -154,7 +154,7 @@ Answer: No, it was late. Cite POL-001 v2.
 8. Facts (e.g. valid_from) are stored in the DB and stay true until the files are scanned again. A derived value, like valid_to, can go stale if its inputs change. A computed value, like the status of a document, depends on the question and its as-of date: if the document is in force on that date, the status is active; it is superseded if a newer version is in force on that date; and it is not yet in force if the as-of date is before the version's valid_from.
   
 
-9. Shared-drive files are not official, but they are searchable. Some cases may require us to refer to those files as unofficial evidence.
+9. Shared-drive files are not official, but they are searchable. Some cases may require us to refer to those files as unofficial evidence. Files with no doc_id and no date will be kept as files only, no version (e.g. the metrics spreadsheets).
 Example 
  "target_path": "shared-drive/S_CPS_Disputes/Legacy/Provisional Credit Procedure FINAL.docx",
  comment": "Unofficial copy of legacy DOP-211 v2 removed by Records Management (MEMO-2026-11)."
