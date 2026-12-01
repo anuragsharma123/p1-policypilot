@@ -22,3 +22,13 @@ class NormalizedRecord:
     owner: str | None
     title: str | None
     replaces: str | None
+
+
+@dataclass
+class ReconEntry:
+    path: Path
+    field: str
+    header_value: str | None
+    registry_value: str | None
+    chosen: str | None
+    reason: str
