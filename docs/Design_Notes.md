@@ -170,7 +170,7 @@ Example
 
 11. If two files map to the same version, always use the official file. If only an unofficial copy exists, flag its chunks as unofficial. If a copy's text differs (sha256 mismatch), it's not the same version; it's a separate unofficial item.
 
-12. Regulations also need to be added as documents . Although they do not have doc_id we can assume and give one like REG-E-1005.11. They too have version from version_effective_date in versions_index.csv but that too does not have number, so we can assume them sequential by that date. Some version have identical text like version 2-4 of 1005.11. We should go with the version that was active at the as of time. 
+12. Regulations also need to be added as documents. Although they do not have doc_id we can assume and give one like REG-E-1005.11. Some version have identical text like version 2-4 of 1005.11. We should go with the version that was active at the as of time. Only add .md files, versions_index.csv is not needed  because the dates come from each file's front matter. Versions are numbered sequential (1, 2, 3…) per doc_id, in order of version_effective_date 
 
 
 ### System Architecture

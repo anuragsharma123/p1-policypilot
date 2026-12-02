@@ -1,12 +1,41 @@
+from dataclasses import replace
+from datetime import date
 from pathlib import Path
 
 import pytest
 
 from policypilot.ingest.header import attach_headers
-from policypilot.ingest.link import get_doc_type_from_id
+from policypilot.ingest.link import get_doc_type_from_id, number_regulations
 from policypilot.ingest.normalize import normalize
 from policypilot.ingest.reconcile import load_registry, reconcile
 from policypilot.ingest.walk import walk
+from policypilot.model import FileRecord, NormalizedRecord
+
+
+def _reg(
+    doc_id: str, valid_from: date, source_system: str = "eCFR"
+) -> NormalizedRecord:
+    file = FileRecord(
+        root=Path("data/real"),
+        path=Path(f"regulations/{doc_id}/{valid_from.isoformat()}.md"),
+        sha256="x",
+        source_system=source_system,
+        is_official=True,
+    )
+    return NormalizedRecord(
+        file=file,
+        doc_id=doc_id,
+        version=None,
+        valid_from=valid_from,
+        owner=None,
+        title=None,
+        replaces=None,
+    )
+
+
+REG_2021 = _reg("REG-E-1005.11", date(2021, 12, 30))
+REG_2017 = _reg("REG-E-1005.11", date(2017, 1, 1))
+REG_2019 = _reg("REG-E-1005.11", date(2019, 4, 1))
 
 
 def test_check_name_matching_procedure():
@@ -58,3 +87,81 @@ def test_every_corpus_doc_id_has_a_type(final_records):
         if r.doc_id and get_doc_type_from_id(r.doc_id) is None
     }
     assert missing == set()
+
+
+def test_number_regulations_sorted_by_date():
+    out = number_regulations([REG_2021, REG_2017, REG_2019])  # given out of order
+    by_date = {r.valid_from: r.version for r in out}
+    assert by_date == {
+        date(2017, 1, 1): 1,
+        date(2019, 4, 1): 2,
+        date(2021, 12, 30): 3,
+    }
+
+
+def test_number_regulations_restarts_per_doc():
+    other = _reg("REG-E-1005.6", date(2018, 1, 1))
+    out = number_regulations([REG_2019, other, REG_2017])
+    by_key = {(r.doc_id, r.valid_from): r.version for r in out}
+    assert by_key[("REG-E-1005.6", date(2018, 1, 1))] == 1
+    assert by_key[("REG-E-1005.11", date(2017, 1, 1))] == 1
+    assert by_key[("REG-E-1005.11", date(2019, 4, 1))] == 2
+
+
+def test_number_regulations_leaves_non_regulations_alone():
+    sop = replace(
+        _reg("CPS-SOP-211", date(2023, 6, 5), source_system="Disputes Ops Library"),
+        version=1,
+    )
+    out = number_regulations([sop, REG_2017])
+    assert len(out) == 2
+    assert next(r for r in out if r.doc_id == "CPS-SOP-211").version == 1
+
+
+@pytest.fixture(scope="module")
+def ecfr_records():
+    records, _ = walk(Path("data/real"))
+    attach_headers(records)
+    registry = load_registry(Path("data/registry/dms_export.csv"))
+    entries = []
+    for record in records:
+        if record.path.suffix == ".md":
+            final, _ = reconcile(normalize(record), registry.get(str(record.path)))
+            entries.append(final)
+    return entries
+
+
+def test_every_reg_has_a_version(ecfr_records):
+    reg_record = number_regulations(ecfr_records)
+    assert len(reg_record) == 132
+
+
+def test_no_reg_version_is_none(ecfr_records):
+    reg_record = number_regulations(ecfr_records)
+    assert all(rec.version is not None for rec in reg_record)
+
+
+def test_counter_per_doc(ecfr_records):
+    reg_record = number_regulations(ecfr_records)
+    count_list: dict[str, tuple[int, int]] = {}
+    for record in reg_record:
+        if record.doc_id not in count_list:
+            count_list[record.doc_id] = (1, record.version)
+        else:
+            count, version = count_list[record.doc_id]
+            if record.version > version:
+                count_list[record.doc_id] = (count + 1, record.version)
+            else:
+                count_list[record.doc_id] = (count + 1, version)
+
+    for count, max_version in count_list.values():
+        assert count == max_version
+
+
+REG_NONE = _reg(None, date(2020, 1, 1))
+
+
+def test_doc_id_is_none():
+    out = number_regulations([REG_NONE])
+    assert len(out) == 1
+    assert out[0].version is None
