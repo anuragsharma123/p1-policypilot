@@ -12,3 +12,5 @@ data/real/_*.log
 video/build/
 video/node_modules/
 ~$*
+out/
+*.db
