@@ -43,5 +43,6 @@ class VersionRecord:
     title: str | None
     files: list[FileRecord]
     content_file: FileRecord
+    replaces: str | None
     valid_to: date | None = None
     supersedes: tuple[str, int] | None = None

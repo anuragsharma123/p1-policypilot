@@ -1,4 +1,5 @@
 from dataclasses import replace
+from itertools import pairwise
 
 from policypilot.model import NormalizedRecord, VersionRecord
 
@@ -57,9 +58,23 @@ def group_versions(records: list[NormalizedRecord]) -> list[VersionRecord]:
                 valid_from=first_sorted.valid_from,
                 owner=first_sorted.owner,
                 title=first_sorted.title,
+                replaces=first_sorted.replaces,
                 files=[g.file for g in sorted_group],
                 content_file=first_sorted.file,
             )
         )
 
+    return new_records
+
+
+def add_valid_to(records: list[VersionRecord]) -> list[VersionRecord]:
+    new_records: list[VersionRecord] = []
+    groups: dict[str, list[VersionRecord]] = {}
+    for record in records:
+        groups.setdefault(record.doc_id, []).append(record)
+    for group in groups.values():
+        sorted_group = sorted(group, key=lambda r: r.version)
+        for prev, current in pairwise(sorted_group):
+            new_records.append(replace(prev, valid_to=current.valid_from))
+        new_records.append(sorted_group[-1])
     return new_records

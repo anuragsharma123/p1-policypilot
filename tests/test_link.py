@@ -6,6 +6,7 @@ import pytest
 
 from policypilot.ingest.header import attach_headers
 from policypilot.ingest.link import (
+    add_valid_to,
     get_doc_type_from_id,
     group_versions,
     number_regulations,
@@ -13,7 +14,7 @@ from policypilot.ingest.link import (
 from policypilot.ingest.normalize import normalize
 from policypilot.ingest.reconcile import load_registry, reconcile
 from policypilot.ingest.walk import walk
-from policypilot.model import FileRecord, NormalizedRecord
+from policypilot.model import FileRecord, NormalizedRecord, VersionRecord
 
 
 def _reg(
@@ -244,3 +245,74 @@ def test_only_ja_121_has_two_files(all_versions):
 def test_shared_drive_copy_skipped(all_versions):
     pol = next(v for v in all_versions if v.doc_id == "POL-001" and v.version == 3)
     assert len(pol.files) == 1
+
+
+def _ver(doc_id: str, version: int, valid_from: date | None) -> VersionRecord:
+    file = FileRecord(
+        root=Path("data/corpus"),
+        path=Path(f"{doc_id}/v{version}.docx"),
+        sha256="x",
+        source_system="Disputes Ops Library",
+        is_official=True,
+    )
+    return VersionRecord(
+        doc_id=doc_id,
+        version=version,
+        valid_from=valid_from,
+        owner=None,
+        title=None,
+        files=[file],
+        replaces=None,
+        content_file=file,
+    )
+
+
+V1 = _ver("POL-001", 1, date(2019, 1, 1))
+V2 = _ver("POL-001", 2, date(2021, 6, 1))
+V3 = _ver("POL-001", 3, date(2023, 3, 15))
+
+
+def test_valid_to_chains_versions():
+    out = add_valid_to([V3, V1, V2])  # given out of order
+    by_version = {v.version: v.valid_to for v in out}
+    assert by_version == {1: date(2021, 6, 1), 2: date(2023, 3, 15), 3: None}
+
+
+def test_valid_to_single_version_stays_none():
+    out = add_valid_to([V1])
+    assert len(out) == 1
+    assert out[0].valid_to is None
+
+
+def test_valid_to_next_without_date_stays_none():
+    no_date = _ver("POL-001", 2, None)
+    out = add_valid_to([V1, no_date])
+    assert next(v for v in out if v.version == 1).valid_to is None
+
+
+def test_valid_to_does_not_cross_docs():
+    other = _ver("DOP-210", 1, date(2020, 1, 1))
+    out = add_valid_to([V1, other])
+    assert len(out) == 2
+    assert all(v.valid_to is None for v in out)
+
+
+def test_valid_to_does_not_change_input():
+    add_valid_to([V1, V2])
+    assert V1.valid_to is None
+
+
+def test_corpus_valid_to_counts(all_versions):
+    out = add_valid_to(all_versions)
+    assert len(out) == 486
+    assert sum(v.valid_to is not None for v in out) == 175
+
+
+def test_corpus_valid_to_after_valid_from(all_versions):
+    out = add_valid_to(all_versions)
+    bad = [
+        (v.doc_id, v.version)
+        for v in out
+        if v.valid_to is not None and v.valid_to <= v.valid_from
+    ]
+    assert bad == []
