@@ -1,6 +1,6 @@
 from dataclasses import replace
 
-from policypilot.model import NormalizedRecord
+from policypilot.model import NormalizedRecord, VersionRecord
 
 TYPE_TO_PREFIX: dict[str, list[str]] = {
     "policy": ["POL"],
@@ -36,5 +36,30 @@ def number_regulations(records: list[NormalizedRecord]) -> list[NormalizedRecord
     for group in groups.values():
         for n, record in enumerate(sorted(group, key=lambda r: r.valid_from), start=1):
             new_records.append(replace(record, version=n))
+
+    return new_records
+
+
+def group_versions(records: list[NormalizedRecord]) -> list[VersionRecord]:
+    new_records: list[VersionRecord] = []
+    groups: dict[tuple[str, int], list[NormalizedRecord]] = {}
+    for record in records:
+        if record.doc_id is not None and record.file.is_official:
+            groups.setdefault((record.doc_id, record.version), []).append(record)
+
+    for group in groups.values():
+        sorted_group = sorted(group, key=lambda r: r.file.path)
+        first_sorted = sorted_group[0]
+        new_records.append(
+            VersionRecord(
+                doc_id=first_sorted.doc_id,
+                version=first_sorted.version,
+                valid_from=first_sorted.valid_from,
+                owner=first_sorted.owner,
+                title=first_sorted.title,
+                files=[g.file for g in sorted_group],
+                content_file=first_sorted.file,
+            )
+        )
 
     return new_records

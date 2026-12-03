@@ -5,7 +5,11 @@ from pathlib import Path
 import pytest
 
 from policypilot.ingest.header import attach_headers
-from policypilot.ingest.link import get_doc_type_from_id, number_regulations
+from policypilot.ingest.link import (
+    get_doc_type_from_id,
+    group_versions,
+    number_regulations,
+)
 from policypilot.ingest.normalize import normalize
 from policypilot.ingest.reconcile import load_registry, reconcile
 from policypilot.ingest.walk import walk
@@ -165,3 +169,78 @@ def test_doc_id_is_none():
     out = number_regulations([REG_NONE])
     assert len(out) == 1
     assert out[0].version is None
+
+
+def test_group_version_with_three_version():
+    reg1 = number_regulations([REG_2021, REG_2017, REG_2019])
+    out = group_versions(reg1)
+    assert [g.version for g in out] == [1, 2, 3]
+
+
+def test_group_version_with_none():
+    reg1 = number_regulations([REG_NONE])
+    out = group_versions(reg1)
+    assert len(out) == 0
+
+
+JA_A = replace(
+    _reg("JA-121", date(2020, 1, 1), source_system="Disputes Ops Library"), version=1
+)
+JA_B = replace(
+    _reg("JA-121", date(2021, 1, 1), source_system="Disputes Ops Library"), version=1
+)
+
+
+def test_group_version_with_same_version():
+    reg1 = number_regulations([JA_B, JA_A])
+    out = group_versions(reg1)
+    assert len(out) == 1
+
+
+def test_group_version_with_same_version_total_files():
+    reg1 = number_regulations([JA_B, JA_A])
+    out = group_versions(reg1)
+    assert len(out[0].files) == 2
+
+
+def test_group_version_with_same_version_small_path():
+    reg1 = number_regulations([JA_B, JA_A])
+    out = group_versions(reg1)
+    assert out[0].content_file == JA_A.file
+
+
+def test_group_version_with_same_version_valid_from():
+    reg1 = number_regulations([JA_B, JA_A])
+    out = group_versions(reg1)
+    assert out[0].valid_from == date(2020, 1, 1)
+
+
+def test_group_skips_unofficial():
+    unofficial = replace(JA_A, file=replace(JA_A.file, is_official=False))
+    assert group_versions([unofficial]) == []
+
+
+def test_group_copies_owner_and_title():
+    rec = replace(JA_A, owner="Luis Carvajal", title="Job Aid")
+    out = group_versions([rec])
+    assert out[0].owner == "Luis Carvajal"
+    assert out[0].title == "Job Aid"
+
+
+@pytest.fixture(scope="module")
+def all_versions(final_records, ecfr_records):
+    return group_versions(number_regulations(final_records + ecfr_records))
+
+
+def test_corpus_version_count(all_versions):
+    assert len(all_versions) == 486
+
+
+def test_only_ja_121_has_two_files(all_versions):
+    multi = [(v.doc_id, v.version) for v in all_versions if len(v.files) > 1]
+    assert multi == [("JA-121", 1)]
+
+
+def test_shared_drive_copy_skipped(all_versions):
+    pol = next(v for v in all_versions if v.doc_id == "POL-001" and v.version == 3)
+    assert len(pol.files) == 1

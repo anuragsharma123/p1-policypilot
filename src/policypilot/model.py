@@ -32,3 +32,16 @@ class ReconEntry:
     registry_value: str | None
     chosen: str | None
     reason: str
+
+
+@dataclass
+class VersionRecord:
+    doc_id: str
+    version: int
+    valid_from: date | None
+    owner: str | None
+    title: str | None
+    files: list[FileRecord]
+    content_file: FileRecord
+    valid_to: date | None = None
+    supersedes: tuple[str, int] | None = None
