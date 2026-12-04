@@ -78,3 +78,20 @@ def add_valid_to(records: list[VersionRecord]) -> list[VersionRecord]:
             new_records.append(replace(prev, valid_to=current.valid_from))
         new_records.append(sorted_group[-1])
     return new_records
+
+
+def link_supersedes(records: list[VersionRecord]) -> list[VersionRecord]:
+    by_key = {(rec.doc_id, rec.version): rec for rec in records}
+    latest = {rec.doc_id: rec for rec in sorted(records, key=lambda r: r.version)}
+    replacers = [r for r in records if r.replaces is not None and r.version == 1]
+    for new in replacers:
+        old = latest.get(new.replaces)
+        if old is None:
+            continue
+        by_key[(new.doc_id, new.version)] = replace(
+            new, supersedes=(old.doc_id, old.version)
+        )
+        by_key[(old.doc_id, old.version)] = replace(
+            by_key[(old.doc_id, old.version)], valid_to=new.valid_from
+        )
+    return list(by_key.values())

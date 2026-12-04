@@ -9,6 +9,7 @@ from policypilot.ingest.link import (
     add_valid_to,
     get_doc_type_from_id,
     group_versions,
+    link_supersedes,
     number_regulations,
 )
 from policypilot.ingest.normalize import normalize
@@ -247,7 +248,9 @@ def test_shared_drive_copy_skipped(all_versions):
     assert len(pol.files) == 1
 
 
-def _ver(doc_id: str, version: int, valid_from: date | None) -> VersionRecord:
+def _ver(
+    doc_id: str, version: int, valid_from: date | None, replaces: str | None = None
+) -> VersionRecord:
     file = FileRecord(
         root=Path("data/corpus"),
         path=Path(f"{doc_id}/v{version}.docx"),
@@ -262,7 +265,7 @@ def _ver(doc_id: str, version: int, valid_from: date | None) -> VersionRecord:
         owner=None,
         title=None,
         files=[file],
-        replaces=None,
+        replaces=replaces,
         content_file=file,
     )
 
@@ -316,3 +319,72 @@ def test_corpus_valid_to_after_valid_from(all_versions):
         if v.valid_to is not None and v.valid_to <= v.valid_from
     ]
     assert bad == []
+
+
+DOP_V1 = _ver("DOP-201", 1, date(2018, 1, 1))
+DOP_V2 = _ver("DOP-201", 2, date(2020, 1, 1))
+SOP_V1 = _ver("CPS-SOP-201", 1, date(2023, 6, 5), replaces="DOP-201")
+
+
+def _find(out: list[VersionRecord], doc_id: str, version: int) -> VersionRecord:
+    return next(v for v in out if v.doc_id == doc_id and v.version == version)
+
+
+def test_supersedes_points_to_latest_old_version():
+    out = link_supersedes([DOP_V1, DOP_V2, SOP_V1])
+    assert _find(out, "CPS-SOP-201", 1).supersedes == ("DOP-201", 2)
+
+
+def test_supersedes_closes_old_version():
+    out = link_supersedes([DOP_V1, DOP_V2, SOP_V1])
+    assert _find(out, "DOP-201", 2).valid_to == date(2023, 6, 5)
+    assert _find(out, "DOP-201", 1).valid_to is None  # only the latest is closed
+
+
+def test_supersedes_only_first_version():
+    sop_v2 = _ver("CPS-SOP-201", 2, date(2024, 1, 1), replaces="DOP-201")
+    out = link_supersedes([DOP_V2, sop_v2])
+    assert _find(out, "CPS-SOP-201", 2).supersedes is None
+    assert _find(out, "DOP-201", 2).valid_to is None
+
+
+def test_supersedes_missing_target_is_ignored():
+    out = link_supersedes([SOP_V1])
+    assert len(out) == 1
+    assert out[0].supersedes is None
+
+
+def test_supersedes_does_not_change_input():
+    link_supersedes([DOP_V2, SOP_V1])
+    assert SOP_V1.supersedes is None
+    assert DOP_V2.valid_to is None
+
+
+@pytest.fixture(scope="module")
+def linked_versions(all_versions):
+    return link_supersedes(add_valid_to(all_versions))
+
+
+def test_corpus_linked_count(linked_versions):
+    assert len(linked_versions) == 486
+
+
+def test_corpus_supersedes_count(linked_versions):
+    linked = [v for v in linked_versions if v.supersedes is not None]
+    assert len(linked) == 35
+    assert all(v.doc_id.startswith("CPS-SOP-") and v.version == 1 for v in linked)
+
+
+def test_corpus_cps_sop_201(linked_versions):
+    assert _find(linked_versions, "CPS-SOP-201", 1).supersedes == ("DOP-201", 2)
+    assert _find(linked_versions, "DOP-201", 2).valid_to == date(2023, 6, 5)
+
+
+def test_corpus_v2_replaces_not_linked(linked_versions):
+    assert _find(linked_versions, "CPS-SOP-211", 2).supersedes is None
+    assert _find(linked_versions, "CPS-SOP-219", 2).supersedes is None
+
+
+def test_corpus_valid_to_counts_after_link(linked_versions):
+    assert sum(v.valid_to is not None for v in linked_versions) == 210
+    assert sum(v.valid_to is None for v in linked_versions) == 276
