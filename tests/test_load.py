@@ -1,0 +1,48 @@
+import pytest
+
+from policypilot.ingest.pipeline import run_baseline
+from policypilot.store.db import create_db
+from policypilot.store.load import load
+
+
+@pytest.fixture(scope="module")
+def loaded_db(tmp_path_factory):
+    conn = create_db(tmp_path_factory.mktemp("db") / "policypilot.db")
+    load(conn, *run_baseline())
+    yield conn
+    conn.close()
+
+
+def _count(conn, table: str) -> int:
+    return conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
+
+
+def test_one_baseline_run(loaded_db):
+    assert _count(loaded_db, "runs") == 1
+    kind = loaded_db.execute("SELECT kind FROM runs").fetchone()[0]
+    assert kind == "baseline"
+
+
+def test_recon_log_count(loaded_db):
+    assert _count(loaded_db, "recon_log") == 53
+
+
+def test_recon_log_rows_belong_to_the_run(loaded_db):
+    run_id = loaded_db.execute("SELECT run_id FROM runs").fetchone()[0]
+    other = loaded_db.execute(
+        "SELECT COUNT(*) FROM recon_log WHERE run_id != ?", (run_id,)
+    ).fetchone()[0]
+    assert other == 0
+
+
+def test_recon_log_reasons(loaded_db):
+    rows = loaded_db.execute(
+        "SELECT field, reason, COUNT(*) FROM recon_log GROUP BY field, reason"
+    ).fetchall()
+    assert {(f, r): n for f, r, n in rows} == {
+        ("title", "disagree"): 24,
+        ("version", "default"): 21,
+        ("record", "file_only"): 6,
+        ("valid_from", "missing"): 1,
+        ("owner", "disagree"): 1,
+    }
