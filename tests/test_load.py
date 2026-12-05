@@ -52,8 +52,19 @@ def test_document_load(loaded_db):
     assert _count(loaded_db, "document") == 311
 
 
+def test_physical_file_load(loaded_db):
+    assert _count(loaded_db, "physical_file") == 496
+
+
 def test_document_check_latest_title(loaded_db):
     title = loaded_db.execute(
         "SELECT title FROM document WHERE doc_id = ?", ("REG-CC-229.11",)
     ).fetchone()[0]
     assert title == "§ 229.11 Adjustment of dollar amounts."
+
+
+def test_physical_file_unofficial_file(loaded_db):
+    count = loaded_db.execute(
+        "SELECT COUNT(DISTINCT file_id) FROM physical_file where is_official = 0",
+    ).fetchone()[0]
+    assert count == 9

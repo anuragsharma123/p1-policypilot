@@ -18,7 +18,7 @@ def load(
         version_ids[(version.doc_id, version.version)] = str(uuid4())
 
     document_load(conn, versions)
-
+    physical_file_load(conn, files, file_ids)
     cur = conn.execute(
         "INSERT INTO runs (started_at, kind) VALUES (?, ?)",
         (date.today().isoformat(), "baseline"),
@@ -55,4 +55,25 @@ def document_load(conn, versions: list[VersionRecord]):
     conn.executemany(
         "INSERT INTO document (doc_id, title, type) VALUES (?, ?, ?)",
         document.values(),
+    )
+
+
+def physical_file_load(conn, files: list[FileRecord], file_ids: dict[str, str]):
+    physical_files: list[tuple[str, str, str, str, bool]] = []
+    for file in files:
+        file_id = file_ids[str(file.path)]
+        physical_files.append(
+            (
+                file_id,
+                str(file.path),
+                file.sha256,
+                file.source_system,
+                file.is_official,
+            )
+        )
+
+    conn.executemany(
+        "INSERT INTO physical_file (file_id, file_path, sha256, source_system,"
+        " is_official) VALUES (?, ?, ?, ?, ?)",
+        physical_files,
     )
