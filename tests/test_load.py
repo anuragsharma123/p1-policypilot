@@ -46,3 +46,14 @@ def test_recon_log_reasons(loaded_db):
         ("valid_from", "missing"): 1,
         ("owner", "disagree"): 1,
     }
+
+
+def test_document_load(loaded_db):
+    assert _count(loaded_db, "document") == 311
+
+
+def test_document_check_latest_title(loaded_db):
+    title = loaded_db.execute(
+        "SELECT title FROM document WHERE doc_id = ?", ("REG-CC-229.11",)
+    ).fetchone()[0]
+    assert title == "§ 229.11 Adjustment of dollar amounts."

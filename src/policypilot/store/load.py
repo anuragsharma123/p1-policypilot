@@ -1,6 +1,7 @@
 from datetime import date
 from uuid import uuid4
 
+from policypilot.ingest.link import get_doc_type_from_id
 from policypilot.model import FileRecord, ReconEntry, VersionRecord
 
 
@@ -15,6 +16,8 @@ def load(
     version_ids: dict[tuple[str, int], str] = {}
     for version in versions:
         version_ids[(version.doc_id, version.version)] = str(uuid4())
+
+    document_load(conn, versions)
 
     cur = conn.execute(
         "INSERT INTO runs (started_at, kind) VALUES (?, ?)",
@@ -41,3 +44,15 @@ def load(
         log_rows,
     )
     conn.commit()
+
+
+def document_load(conn, versions: list[VersionRecord]):
+    document: dict[str, tuple[str, str, str]] = {}
+    for version in sorted(versions, key=lambda v: v.version):
+        doc_type = get_doc_type_from_id(version.doc_id)
+        document[version.doc_id] = (version.doc_id, version.title, doc_type)
+
+    conn.executemany(
+        "INSERT INTO document (doc_id, title, type) VALUES (?, ?, ?)",
+        document.values(),
+    )
