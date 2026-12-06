@@ -7,6 +7,10 @@ from policypilot.model import NormalizedRecord, ReconEntry
 
 
 def load_registry(registry_path: Path) -> dict[str, dict[str, str]]:
+    """Load the DMS registry CSV into a dict keyed by file path.
+
+    When a path appears twice, the row with the higher version is kept.
+    """
     if not registry_path.exists():
         raise FileNotFoundError(f"Registry file not found: {registry_path}")
     registry: dict[str, dict[str, str]] = {}
@@ -33,6 +37,11 @@ def _pick(
     path: Path, field: str, header_value: object, registry_value: object
 ) -> tuple[object, ReconEntry | None]:
     # Header wins; registry fills gaps; disagreement is logged.
+    """Choose between a header value and a registry value.
+
+    Header wins, registry fills gaps; returns a 'disagree' entry when both
+    are present and differ.
+    """
     if header_value is not None and registry_value is not None:
         entry = None
         if header_value != registry_value:
@@ -51,6 +60,7 @@ def _pick(
 
 
 def _owner_name(owner: str | None) -> str | None:
+    """Keep only the owner's name, the text before the first comma."""
     if owner is None:
         return None
     return owner.split(",")[0].strip()
@@ -59,6 +69,12 @@ def _owner_name(owner: str | None) -> str | None:
 def reconcile(
     nrec: NormalizedRecord, row: dict[str, str] | None
 ) -> tuple[NormalizedRecord, list[ReconEntry]]:
+    """Merge one normalized record with its registry row and log every decision.
+
+    Rules: header wins; registry fills gaps; disagreements are logged;
+    no doc_id and no date -> file only (single 'file_only' entry);
+    missing version defaults to 1, except eCFR (numbered later).
+    """
     row = row or {}
     path = nrec.file.path
     entries: list[ReconEntry] = []

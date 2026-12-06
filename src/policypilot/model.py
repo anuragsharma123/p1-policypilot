@@ -5,6 +5,8 @@ from pathlib import Path
 
 @dataclass
 class FileRecord:
+    """One file found on disk by the walk, plus its raw header once read."""
+
     root: Path
     path: Path
     sha256: str
@@ -15,6 +17,8 @@ class FileRecord:
 
 @dataclass
 class NormalizedRecord:
+    """A file's header mapped onto canonical fields (doc_id, version, dates, ...)."""
+
     file: FileRecord
     doc_id: str | None
     version: int | None
@@ -26,6 +30,8 @@ class NormalizedRecord:
 
 @dataclass
 class ReconEntry:
+    """One reconcile decision for the audit log (header vs registry vs default)."""
+
     path: Path
     field: str
     header_value: str | None
@@ -36,6 +42,8 @@ class ReconEntry:
 
 @dataclass
 class VersionRecord:
+    """One version of a document, with all the official files that hold it."""
+
     doc_id: str
     version: int
     valid_from: date | None

@@ -7,6 +7,7 @@ FRONT_MATTER_CONTENT = re.compile(
 
 
 def read_header(doc_path: Path) -> dict[str, str] | None:
+    """Read the front matter of a regulation .md file."""
     if not doc_path.exists():
         raise FileNotFoundError(f"Header file not found: {doc_path}")
     text = doc_path.read_text(encoding="utf-8")
@@ -17,6 +18,7 @@ def read_header(doc_path: Path) -> dict[str, str] | None:
 
 
 def _parse_front_matter(text: str) -> dict[str, str] | None:
+    """Parse the '---' front matter block into a dict (quotes stripped)."""
     matched_front_matter = FRONT_MATTER_CONTENT.search(text.strip())
     if matched_front_matter:
         header = {}

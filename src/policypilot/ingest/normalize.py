@@ -9,8 +9,11 @@ DATE_FORMATS = ["%Y-%m-%d", "%B %d, %Y"]
 VERSION_FORMAT = re.compile(r"^(\d+)(?:\.0)?$")
 
 
-# parse date from multiple format, email to be handled differently using email tools
 def parse_date(raw: str) -> date | None:
+    """Parse an ISO, long ('January 1, 2025') or email-style date string.
+
+    Returns None when the text is not a date (e.g. 'Active', template text).
+    """
     for frmt in DATE_FORMATS:
         try:
             return datetime.strptime(raw, frmt).date()
@@ -23,8 +26,8 @@ def parse_date(raw: str) -> date | None:
         return None
 
 
-# parse version to return whole number as we dnt support float format anywhere.
 def parse_version(raw: str) -> int | None:
+    """Parse '2' or '2.0' as 2; anything else (e.g. '2.5', 'v2') gives None."""
     matched = VERSION_FORMAT.match(raw.strip())
     if matched:
         return int(matched.group(1))
@@ -32,6 +35,11 @@ def parse_version(raw: str) -> int | None:
 
 
 def pick_valid_from(header: dict[str, str]) -> date | None:
+    """Pick the effective date from a header using the label priority.
+
+    Priority: effective/edition > issue > meeting date > plain 'Date'.
+    'Last updated' and 'Status at issue' never count.
+    """
     date_priority_order: list[tuple[int, str]] = []
     for key, value in header.items():
         # date returns None if not of matching date header key
@@ -45,6 +53,7 @@ def pick_valid_from(header: dict[str, str]) -> date | None:
 
 
 def _date_priority(label: str) -> int | None:
+    """Return the priority (1 = best) of a header label as a date source, or None."""
     key = label.lower().replace(" ", "")
     match key:
         case s if (
@@ -62,6 +71,10 @@ def _date_priority(label: str) -> int | None:
 
 
 def make_doc_id(record: FileRecord) -> str | None:
+    """Get the doc_id: Document ID, then Memo ID, then the eCFR path.
+
+    eCFR example: regulations/reg-e/1005.11/... -> REG-E-1005.11.
+    """
     if record.header and "Document ID" in record.header:
         return record.header["Document ID"]
     elif record.header and "Memo ID" in record.header:
@@ -74,6 +87,7 @@ def make_doc_id(record: FileRecord) -> str | None:
 
 
 def normalize(record: FileRecord) -> NormalizedRecord:
+    """Map a FileRecord's raw header onto a NormalizedRecord."""
 
     header = record.header or {}
     version = None

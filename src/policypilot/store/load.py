@@ -8,6 +8,12 @@ from policypilot.model import FileRecord, ReconEntry, VersionRecord
 def load(
     conn, files: list[FileRecord], versions: list[VersionRecord], logs: list[ReconEntry]
 ):
+    """Write one baseline run into the DB, then commit once (all or nothing).
+
+    Order matters because the tables reference each other:
+    document -> physical_file (version_id NULL) -> versions (supersedes NULL)
+    -> fill physical_file.version_id -> fill supersedes -> runs + recon_log.
+    """
 
     file_ids: dict[str, str] = {}
     for file in files:
@@ -50,6 +56,7 @@ def load(
 
 
 def document_load(conn, versions: list[VersionRecord]):
+    """Insert one document row per doc_id; title comes from the latest version."""
     document: dict[str, tuple[str, str, str]] = {}
     for version in sorted(versions, key=lambda v: v.version):
         doc_type = get_doc_type_from_id(version.doc_id)
@@ -62,6 +69,7 @@ def document_load(conn, versions: list[VersionRecord]):
 
 
 def physical_file_load(conn, files: list[FileRecord], file_ids: dict[str, str]):
+    """Insert every file; version_id is left NULL and filled in later."""
     physical_files: list[tuple[str, str, str, str, bool]] = []
     for file in files:
         file_id = file_ids[str(file.path)]
@@ -83,6 +91,7 @@ def physical_file_load(conn, files: list[FileRecord], file_ids: dict[str, str]):
 
 
 def iso(d: date | None) -> str | None:
+    """Return the date as 'YYYY-MM-DD' text, or None."""
     return d.isoformat() if d is not None else None
 
 
@@ -92,6 +101,7 @@ def versions_load(
     version_ids: dict[tuple[str, int], str],
     file_ids: dict[str, str],
 ):
+    """Insert every version; supersedes_version_id is left NULL and filled in later."""
     versions_rows: list[tuple[str, str, str, str, bool]] = []
     for v in versions:
         valid_from = iso(v.valid_from)
@@ -121,6 +131,7 @@ def update_version_in_physical(
     version_ids: dict[tuple[str, int], str],
     file_ids: dict[str, str],
 ):
+    """Fill physical_file.version_id for every file that belongs to a version."""
     versions_rows: list[tuple[int, int]] = []
     for v in versions:
         for f in v.files:
@@ -139,6 +150,7 @@ def update_version_in_physical(
 def update_supersede_versions(
     conn, versions: list[VersionRecord], version_ids: dict[tuple[str, int], str]
 ):
+    """Fill versions.supersedes_version_id (new version -> the old one it replaces)."""
     supersede_list: list[tuple[str, str]] = []
     for v in versions:
         if v.supersedes is not None:

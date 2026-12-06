@@ -14,6 +14,11 @@ from policypilot.model import FileRecord, NormalizedRecord, ReconEntry, VersionR
 
 
 def run_baseline() -> tuple[list[FileRecord], list[VersionRecord], list[ReconEntry]]:
+    """Run the full M1 ingest in memory: walk, headers, normalize, reconcile, link.
+
+    Reads data/corpus and the .md regulations under data/real.
+    Returns (files, versions, recon log entries).
+    """
     entries: list[NormalizedRecord] = []
     logs_list: list[ReconEntry] = []
     corpus_records, _ = walk(Path("data/corpus"))

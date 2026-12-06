@@ -17,6 +17,10 @@ READERS = {
 
 
 def attach_headers(records: list[FileRecord]) -> None:
+    """Read each record's header with the reader for its file extension.
+
+    Sets record.header in place; unsupported extensions keep header=None.
+    """
     for record in records:
         reader = READERS.get(record.path.suffix)
         if reader is not None:

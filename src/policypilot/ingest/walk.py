@@ -17,8 +17,11 @@ SOURCE_SYSTEM: dict[str, tuple[str, bool]] = {
 }
 
 
-# Pure function to classify the path as per Source_System
 def classify(rel_ref: Path) -> tuple[str, bool] | None:
+    """Map a relative path to (source_system, is_official) by longest prefix.
+
+    Returns None when no prefix in SOURCE_SYSTEM matches (path is quarantined).
+    """
     parts = rel_ref.parts
     for n in range(len(parts) - 1, 0, -1):
         key = "/".join(parts[:n])
@@ -28,6 +31,11 @@ def classify(rel_ref: Path) -> tuple[str, bool] | None:
 
 
 def walk(root: Path) -> tuple[list[FileRecord], list[Path]]:
+    """Walk a data root and build a FileRecord for every file.
+
+    Hidden files are skipped. Files whose path cannot be classified are
+    returned separately as quarantine (relative paths).
+    """
     quarantine: list[Path] = []
     mapped_list: list[FileRecord] = []
     for path in sorted(root.rglob("*")):

@@ -8,6 +8,7 @@ FIELDS_TO_READ = ["Date", "From", "To", "Subject"]
 
 
 def read_header(eml_path: Path) -> dict[str, str] | None:
+    """Read Date/From/To/Subject from an email; Document ID comes from the EML-nnn filename."""
     if not eml_path.exists():
         raise FileNotFoundError(f"Header file not found: {eml_path}")
     headers = {}

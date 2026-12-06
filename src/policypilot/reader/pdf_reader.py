@@ -13,6 +13,11 @@ DATE_KEY_PLAIN_TEST = re.compile(r"Effective\s+([A-Z][a-z]+\s\d{1,2},\s\d{4})")
 
 
 def read_header(pdf_path: Path) -> dict[str, str] | None:
+    """Read the header from the first page of a PDF.
+
+    Running header gives ID/Version/Owner; dates come from 'Key: date' rows,
+    else from an 'Effective <date>' sentence. Scanned PDFs (no text) give None.
+    """
     if not pdf_path.exists():
         raise FileNotFoundError(f"Header file not found: {pdf_path}")
     reader = PdfReader(pdf_path)
@@ -30,6 +35,7 @@ def read_header(pdf_path: Path) -> dict[str, str] | None:
 
 def _read_first_page_lines(reader: PdfReader) -> list[str]:
     # extract content of first page as all details there
+    """Return the non-empty, stripped text lines of the first page."""
     text = reader.pages[0].extract_text()
     line_list = []
     if not text:
@@ -43,6 +49,10 @@ def _read_first_page_lines(reader: PdfReader) -> list[str]:
 
 
 def _parse_running_header(line_list: list[str]) -> dict[str, str]:
+    """Parse the running header lines ('... · ID · Version N', then '· Key: value' parts).
+
+    Returns {} when the first line does not have that layout.
+    """
     header = {}
     header_line = line_list[0].split("·")
     # parse first line to get id and version from first line
@@ -64,6 +74,7 @@ def _parse_running_header(line_list: list[str]) -> dict[str, str]:
 def _parse_rest_of_page_for_dates(
     line_list: list[str], parse_dates: Callable[[str], tuple[str, str] | None]
 ) -> dict[str, str]:
+    """Collect date lines after the running header with the given parser (first match wins)."""
     dates = {}
     for line in line_list[2:]:
         parsed_dates = parse_dates(line)
@@ -75,6 +86,7 @@ def _parse_rest_of_page_for_dates(
 
 
 def _parse_dates_lines(line: str) -> tuple[str, str] | None:
+    """Match a date row such as 'Effective Date: ...' or 'Issue date ...'."""
     matched = DATE_KEY_COLON.match(line.strip())
     if matched:
         return (matched.group(1), matched.group(2))
@@ -82,6 +94,7 @@ def _parse_dates_lines(line: str) -> tuple[str, str] | None:
 
 
 def _parse_dates_between_lines(line: str) -> tuple[str, str] | None:
+    """Match a sentence date such as 'Effective January 1, 2025' as 'Effective Date'."""
     matched = DATE_KEY_PLAIN_TEST.search(line.strip())
     if matched:
         return ("Effective Date", matched.group(1))

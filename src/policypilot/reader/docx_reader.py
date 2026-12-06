@@ -10,6 +10,7 @@ LINE_EXPECTED_HEADER = ["Version", "Document ID", "Memo ID"]
 
 
 def read_header(doc_path: Path) -> dict[str, str] | None:
+    """Read the header of a .docx: a header table first, else the leading 'Key: value' lines."""
     if not doc_path.exists():
         raise FileNotFoundError(f"Header file not found: {doc_path}")
     doc = Document(doc_path)
@@ -21,6 +22,7 @@ def read_header(doc_path: Path) -> dict[str, str] | None:
 
 
 def _header_from_table(doc: DocxDocument) -> dict[str, str] | None:
+    """Return the first table whose first column holds Document ID or Memo ID, as a dict."""
     for table in doc.tables:
         # check if for rows to have one of the TABLE_EXPECTED_HEADER header as key
         if len(table.rows) >= 2 and any(
@@ -36,6 +38,11 @@ def _header_from_table(doc: DocxDocument) -> dict[str, str] | None:
 
 
 def _header_from_lines(doc: DocxDocument) -> dict[str, str] | None:
+    """Read 'Key: value' lines from the first 10 paragraphs.
+
+    Stops at the first non-key line after the header starts; requires
+    Version, Document ID or Memo ID.
+    """
     doc_para = doc.paragraphs
     lines = [p.text.strip() for p in doc_para if p.text.strip()]
     header = {}
@@ -52,6 +59,7 @@ def _header_from_lines(doc: DocxDocument) -> dict[str, str] | None:
 
 
 def _parse_key_line(line: str) -> tuple[str, str] | None:
+    """Split a 'Key: value' line into (key, value), or None if it is not one."""
     matched = KEY_LINE.match(line.strip())
     if matched:
         return (matched.group(1), matched.group(2))

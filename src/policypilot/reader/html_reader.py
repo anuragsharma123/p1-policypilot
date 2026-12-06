@@ -9,6 +9,11 @@ TITLE_NAME = re.compile(r"^([A-Z]+(?:-[A-Z0-9]+)+)(?:\s*[—–:]|\s+-\s)")
 
 
 def read_header(html_path: Path) -> dict[str, str] | None:
+    """Read the 'Key: value' header lines from the wiki page's content div.
+
+    When there is no Document ID key, it is taken from the title line
+    (e.g. 'WI-036 — ...').
+    """
     if not html_path.exists():
         raise FileNotFoundError(f"Header file not found: {html_path}")
     soup = BeautifulSoup(html_path.read_text(encoding="utf-8"), "html.parser")

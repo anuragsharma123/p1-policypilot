@@ -21,11 +21,16 @@ _ORDER = sorted(PREFIX_TYPE, key=len, reverse=True)
 
 
 def get_doc_type_from_id(doc_id: str) -> str | None:
+    """Return the document type for a doc_id from its prefix (longest match first), or None."""
     d = doc_id.strip()
     return next((PREFIX_TYPE[p] for p in _ORDER if d.startswith(p + "-")), None)
 
 
 def number_regulations(records: list[NormalizedRecord]) -> list[NormalizedRecord]:
+    """Number eCFR regulation versions 1, 2, 3... by valid_from, per doc_id.
+
+    Non-regulation records and regulations without a doc_id pass through unchanged.
+    """
     new_records: list[NormalizedRecord] = []
     groups: dict[str, list[NormalizedRecord]] = {}
     for record in records:
@@ -42,6 +47,11 @@ def number_regulations(records: list[NormalizedRecord]) -> list[NormalizedRecord
 
 
 def group_versions(records: list[NormalizedRecord]) -> list[VersionRecord]:
+    """Group official records with a doc_id into one VersionRecord per (doc_id, version).
+
+    Files are sorted by path; the first is the content file and supplies the
+    metadata. Records without a doc_id and shared-drive copies stay files only.
+    """
     new_records: list[VersionRecord] = []
     groups: dict[tuple[str, int], list[NormalizedRecord]] = {}
     for record in records:
@@ -68,6 +78,10 @@ def group_versions(records: list[NormalizedRecord]) -> list[VersionRecord]:
 
 
 def add_valid_to(records: list[VersionRecord]) -> list[VersionRecord]:
+    """Set each version's valid_to to the next version's valid_from (per doc_id).
+
+    The latest version of each doc keeps valid_to=None. Input is not modified.
+    """
     new_records: list[VersionRecord] = []
     groups: dict[str, list[VersionRecord]] = {}
     for record in records:
@@ -81,6 +95,11 @@ def add_valid_to(records: list[VersionRecord]) -> list[VersionRecord]:
 
 
 def link_supersedes(records: list[VersionRecord]) -> list[VersionRecord]:
+    """Link each first CPS-SOP version to the latest version of the doc it replaces.
+
+    Sets supersedes=(old doc_id, old version) on the new version and closes the
+    old version: its valid_to becomes the new version's valid_from.
+    """
     by_key = {(rec.doc_id, rec.version): rec for rec in records}
     latest = {rec.doc_id: rec for rec in sorted(records, key=lambda r: r.version)}
     replacers = [r for r in records if r.replaces is not None and r.version == 1]
