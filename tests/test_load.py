@@ -80,3 +80,31 @@ def test_data_in_version(loaded_db):
         ("DOP-201", 2),
     ).fetchone()[0]
     assert row == "2023-06-05"
+
+
+def test_not_null_in_version(loaded_db):
+    count = loaded_db.execute(
+        "SELECT COUNT(*) FROM physical_file WHERE version_id IS NOT NULL"
+    ).fetchone()[0]
+    assert count == 487
+
+
+def test_null_in_version(loaded_db):
+    count = loaded_db.execute(
+        "SELECT COUNT(*) FROM physical_file WHERE version_id IS NULL"
+    ).fetchone()[0]
+    assert count == 9
+
+
+def test_supersede_data_in_version(loaded_db):
+    count = loaded_db.execute(
+        "SELECT COUNT(*) FROM versions WHERE supersedes_version_id IS NOT NULL"
+    ).fetchone()[0]
+    assert count == 35
+
+
+def test_supersede_data_in_version_to_right_file(loaded_db):
+    row = loaded_db.execute(
+        "SELECT supersedes_version_id FROM versions WHERE doc_id = 'CPS-SOP-201' AND version = 1"
+    ).fetchone()[0]
+    assert row is not None

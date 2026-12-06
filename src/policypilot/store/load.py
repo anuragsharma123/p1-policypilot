@@ -20,6 +20,8 @@ def load(
     document_load(conn, versions)
     physical_file_load(conn, files, file_ids)
     versions_load(conn, versions, version_ids, file_ids)
+    update_version_in_physical(conn, versions, version_ids, file_ids)
+    update_supersede_versions(conn, versions, version_ids)
     cur = conn.execute(
         "INSERT INTO runs (started_at, kind) VALUES (?, ?)",
         (date.today().isoformat(), "baseline"),
@@ -87,7 +89,7 @@ def iso(d: date | None) -> str | None:
 def versions_load(
     conn,
     versions: list[VersionRecord],
-    version_ids: dict[tuple[str, int]],
+    version_ids: dict[tuple[str, int], str],
     file_ids: dict[str, str],
 ):
     versions_rows: list[tuple[str, str, str, str, bool]] = []
@@ -110,4 +112,43 @@ def versions_load(
         "INSERT INTO versions (version_id, doc_id, version, valid_from,valid_to, owner, content_file_id) "
         "VALUES (?, ?, ?, ?, ?, ?, ?)",
         versions_rows,
+    )
+
+
+def update_version_in_physical(
+    conn,
+    versions: list[VersionRecord],
+    version_ids: dict[tuple[str, int], str],
+    file_ids: dict[str, str],
+):
+    versions_rows: list[tuple[int, int]] = []
+    for v in versions:
+        for f in v.files:
+            version_id, file_id = (
+                version_ids[(v.doc_id, v.version)],
+                file_ids[str(f.path)],
+            )
+            versions_rows.append((version_id, file_id))
+
+    conn.executemany(
+        "UPDATE physical_file SET version_id = ? WHERE file_id = ?",
+        versions_rows,
+    )
+
+
+def update_supersede_versions(
+    conn, versions: list[VersionRecord], version_ids: dict[tuple[str, int], str]
+):
+    supersede_list: list[tuple[str, str]] = []
+    for v in versions:
+        if v.supersedes is not None:
+            old_version_id, new_version_id = (
+                version_ids[v.supersedes],
+                version_ids[(v.doc_id, v.version)],
+            )
+            supersede_list.append((old_version_id, new_version_id))
+
+    conn.executemany(
+        "UPDATE versions SET supersedes_version_id = ? WHERE version_id = ?",
+        supersede_list,
     )
