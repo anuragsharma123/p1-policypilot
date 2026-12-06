@@ -31,8 +31,8 @@ PRAGMA foreign_keys = ON;
       valid_from             DATE,            -- change feed > file header > registry
       valid_to               DATE,            -- next version's valid_from, retire date, or NULL (current)
       owner                  TEXT,
-      supersedes_version_id  TEXT REFERENCES versions(version_id),       -- NULL for the first version; can cross doc_ids (DOP-xxx -> CPS-SOP-xxx)
       content_file_id        TEXT REFERENCES physical_file(file_id),     -- official file, or the unofficial copy if that's all there is
+      supersedes_version_id  TEXT REFERENCES versions(version_id),       -- NULL for the first version; can cross doc_ids (DOP-xxx -> CPS-SOP-xxx)
       UNIQUE (doc_id, version),
       CHECK (valid_to IS NULL OR valid_from IS NULL OR valid_to >= valid_from)
   );

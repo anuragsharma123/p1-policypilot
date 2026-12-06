@@ -19,6 +19,7 @@ def load(
 
     document_load(conn, versions)
     physical_file_load(conn, files, file_ids)
+    versions_load(conn, versions, version_ids, file_ids)
     cur = conn.execute(
         "INSERT INTO runs (started_at, kind) VALUES (?, ?)",
         (date.today().isoformat(), "baseline"),
@@ -76,4 +77,37 @@ def physical_file_load(conn, files: list[FileRecord], file_ids: dict[str, str]):
         "INSERT INTO physical_file (file_id, file_path, sha256, source_system,"
         " is_official) VALUES (?, ?, ?, ?, ?)",
         physical_files,
+    )
+
+
+def iso(d: date | None) -> str | None:
+    return d.isoformat() if d is not None else None
+
+
+def versions_load(
+    conn,
+    versions: list[VersionRecord],
+    version_ids: dict[tuple[str, int]],
+    file_ids: dict[str, str],
+):
+    versions_rows: list[tuple[str, str, str, str, bool]] = []
+    for v in versions:
+        valid_from = iso(v.valid_from)
+        valid_to = iso(v.valid_to)
+        versions_rows.append(
+            (
+                version_ids[(v.doc_id, v.version)],
+                v.doc_id,
+                v.version,
+                valid_from,
+                valid_to,
+                v.owner,
+                file_ids[str(v.content_file.path)],
+            )
+        )
+
+    conn.executemany(
+        "INSERT INTO versions (version_id, doc_id, version, valid_from,valid_to, owner, content_file_id) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?)",
+        versions_rows,
     )
