@@ -3,6 +3,7 @@ from pathlib import Path
 
 from bs4 import BeautifulSoup
 
+from policypilot.model import Block
 from policypilot.reader.docx_reader import _parse_key_line
 
 # A doc_id at the start of the page title, e.g. "WI-036 — Attaching evidence".
@@ -17,24 +18,14 @@ def read_header(html_path: Path) -> dict[str, str] | None:
     When there is no Document ID key, it is taken from the title line
     (e.g. 'WI-036 — ...').
     """
+    header = {}
     if not html_path.exists():
         raise FileNotFoundError(f"Header file not found: {html_path}")
     soup = BeautifulSoup(html_path.read_text(encoding="utf-8"), "html.parser")
     content = soup.find("div", class_="content")
     if content is None:
         return None
-    for br in content.find_all("br"):
-        br.replace_with("\n")
-    text = content.get_text()
-    header = {}
-    line_list = []
-    for line in text.splitlines():
-        line = line.strip()
-        if not line:
-            continue
-        line_list.append(line)
-    if not line_list:
-        return None
+    line_list = get_lines_as_list(content)
     for line in line_list:
         parsed = _parse_key_line(line)
         if parsed:
@@ -49,3 +40,67 @@ def read_header(html_path: Path) -> dict[str, str] | None:
     if not header:
         return None
     return header
+
+
+def get_lines_as_list(content) -> list[str] | None:
+    for br in content.find_all("br"):
+        br.replace_with("\n")
+    text = content.get_text()
+
+    line_list: list[str] = []
+    for line in text.splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        line_list.append(line)
+    if not line_list:
+        return None
+    return line_list
+
+
+def read_body(html_path: Path) -> list[Block]:
+    html_block_list: list[Block] = []
+    if not html_path.exists():
+        raise FileNotFoundError(f"Body file not found: {html_path}")
+    soup = BeautifulSoup(html_path.read_text(encoding="utf-8"), "html.parser")
+    for el in soup.body.find("div", class_="content").find_all(recursive=True):
+        if el.name == "table":
+            for row in el.find_all("tr"):
+                html_block_list.append(
+                    Block(
+                        text="| "
+                        + " | ".join(
+                            c.get_text(strip=True) for c in row.find_all(["td", "th"])
+                        )
+                        + " |",
+                        kind="table_row",
+                        level=0,
+                    )
+                )
+        elif el.name in ("h1", "h2", "h3"):
+            html_block_list.append(
+                Block(
+                    text=" ".join(el.text.split()),
+                    kind="heading",
+                    level=int(el.name[1]),
+                )
+            )
+        elif el.name == "p":
+            html_block_list.append(
+                Block(
+                    text=" ".join(el.text.split()),
+                    kind="para",
+                    level=0,
+                )
+            )
+        elif el.name == "li":
+            if el.find("p") is not None:
+                continue
+            html_block_list.append(
+                Block(
+                    text=" ".join(el.text.split()),
+                    kind="list_item",
+                    level=0,
+                )
+            )
+    return html_block_list
