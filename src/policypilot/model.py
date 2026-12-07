@@ -58,6 +58,13 @@ class VersionRecord:
 
 @dataclass
 class Block:
+    """One piece of a document's body text, in reading order.
+
+    kind is "heading", "para", "list_item" or "table_row". level is the heading
+    depth (1 = title, 2-4 = sections) and 0 for everything else. text is kept as
+    written in the source, so quotes can be matched word for word.
+    """
+
     kind: str
     text: str
     level: int = 0

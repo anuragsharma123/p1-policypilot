@@ -10,7 +10,12 @@ FRONT_MATTER_CONTENT = re.compile(
     r"^-{3,}\s*\n(.*?)\n-{3,}\s*$", re.MULTILINE | re.DOTALL
 )
 
+# A markdown heading line, e.g. "### (c) Time limits".
+# Group 1 = the 1 to 4 "#" signs (their count is the heading level).
+# Group 2 = the heading text after the spaces.
 HEADING = re.compile(r"^(#{1,4})\s+(.*)$")
+# An eCFR editorial note block, e.g. "> Link to an amendment published at 81 FR 84326". It starts with ">"
+# and is not part of the regulation text, so it is skipped.
 SKIPPED_LINE = re.compile(r"^>")
 
 
@@ -41,7 +46,11 @@ def _parse_front_matter(text: str) -> dict[str, str] | None:
 
 
 def read_body(doc_path: Path) -> list[Block]:
-    """Read the body of a .md"""
+    """Read the body of a regulation .md as headings and paragraphs, in order.
+
+    The text is split on blank lines. The front matter block and ">" notes are
+    skipped; "#" lines become headings (level = number of "#"), the rest paras.
+    """
     md_block_label: list[Block] = []
     if not doc_path.exists():
         raise FileNotFoundError(f"Body file not found: {doc_path}")
