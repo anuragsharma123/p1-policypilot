@@ -3,6 +3,12 @@ from pathlib import Path
 
 from docx import Document
 from docx.document import Document as DocxDocument
+from docx.oxml.ns import qn
+from docx.oxml.xmlchemy import BaseOxmlElement
+from docx.table import Table
+from docx.text.paragraph import Paragraph
+
+from policypilot.model import Block
 
 # A "Key: value" header line, e.g. "Effective Date: 2023-06-05".
 # Group 1 = key: starts with a letter, then up to 39 letters, spaces or / ( ) & -
@@ -67,3 +73,96 @@ def _parse_key_line(line: str) -> tuple[str, str] | None:
     if matched:
         return (matched.group(1), matched.group(2))
     return None
+
+
+def read_body(doc_path: Path) -> list[Block]:
+    """Read the body of a .docx as headings, list items, paras and table rows, in order.
+
+    Walks the raw body XML so tables stay where they sit between paragraphs
+    (doc.paragraphs and doc.tables would lose that order). Empty paragraphs and
+    page settings (sectPr) are skipped.
+    """
+    doc_block_list: list[Block] = []
+    if not doc_path.exists():
+        raise FileNotFoundError(f"Body file not found: {doc_path}")
+    doc_body = Document(doc_path)
+    for block in doc_body.element.body:
+        if block.tag == qn("w:p"):
+            para = Paragraph(block, doc_body)
+            if para.text.strip() == "":
+                continue
+            heading_block = heading_level(para)
+            list_block = is_list_item(para)
+            if heading_block is not None:
+                # map heading
+                doc_block_list.append(
+                    Block(
+                        text=para.text.strip(),
+                        kind="heading",
+                        level=heading_block,
+                    )
+                )
+            elif list_block:
+                doc_block_list.append(
+                    Block(
+                        text=para.text.strip(),
+                        kind="list_item",
+                        level=0,
+                    )
+                )
+            else:
+                doc_block_list.append(
+                    Block(
+                        text=para.text.strip(),
+                        kind="para",
+                        level=0,
+                    )
+                )
+        elif block.tag == qn("w:tbl"):
+            table_data = is_table(block, doc_body)
+            doc_block_list.extend(table_data)
+
+    return doc_block_list
+
+
+def heading_level(p: Paragraph) -> int | None:
+    """Return the heading level from the style name ("Heading 2" -> 2), else None."""
+    name = p.style.name if p.style is not None else ""
+    if name == "Title":
+        return 0
+    if name.startswith("Heading "):
+        try:
+            return int(name.split()[-1])  # 'Heading 2' → 2
+        except ValueError:
+            return None
+    return None
+
+
+def list_info(p: Paragraph) -> bool:
+    """True when the paragraph has Word numbering (a numPr), i.e. a bullet or number."""
+    pPr = p._p.pPr
+    numPr = pPr.find(qn("w:numPr")) if pPr is not None else None
+    return numPr is not None
+
+
+def is_list_item(p: Paragraph) -> bool:
+    """True for a list paragraph: Word numbering or a "List ..." style."""
+    name = p.style.name if p.style is not None else ""
+    return list_info(p) or name.startswith("List")
+
+
+def is_table(p: BaseOxmlElement, doc: DocxDocument) -> list[Block]:
+    """Turn a raw table element into one table_row block per row: "| a | b |"."""
+    table_row_list: list[Block] = []
+    table = Table(p, doc)
+    for row in table.rows:
+        table_row_list.append(
+            Block(
+                text="| "
+                + " | ".join([cell.text.strip() for cell in row.cells])
+                + " |",
+                kind="table_row",
+                level=0,
+            )
+        )
+    return table_row_list
