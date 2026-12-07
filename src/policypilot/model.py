@@ -54,3 +54,10 @@ class VersionRecord:
     replaces: str | None
     valid_to: date | None = None
     supersedes: tuple[str, int] | None = None
+
+
+@dataclass
+class Block:
+    kind: str
+    text: str
+    level: int = 0
