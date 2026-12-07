@@ -5,6 +5,9 @@ from bs4 import BeautifulSoup
 
 from policypilot.reader.docx_reader import _parse_key_line
 
+# A doc_id at the start of the page title, e.g. "WI-036 — Attaching evidence".
+# Group 1 = the id: capital letters, then one or more "-PART" pieces (WI-036, CPS-SOP-211).
+# It must be followed by a dash (— or –) or a colon, or by " - " with spaces.
 TITLE_NAME = re.compile(r"^([A-Z]+(?:-[A-Z0-9]+)+)(?:\s*[—–:]|\s+-\s)")
 
 

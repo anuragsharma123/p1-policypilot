@@ -3,6 +3,7 @@ from email import policy
 from email.parser import BytesParser
 from pathlib import Path
 
+# The doc_id at the start of an email filename, e.g. "EML-001 Question on ...eml" -> "EML-001".
 EML_ID = re.compile(r"^(EML-\d+)")
 FIELDS_TO_READ = ["Date", "From", "To", "Subject"]
 

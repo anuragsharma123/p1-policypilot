@@ -1,6 +1,9 @@
 import re
 from pathlib import Path
 
+# The front matter block between two "---" lines at the top of a regulation file.
+# Group 1 = the "key: value" lines inside it. MULTILINE lets ^ and $ match at each
+# line; DOTALL lets .*? run across lines (non-greedy, so it stops at the first closing ---).
 FRONT_MATTER_CONTENT = re.compile(
     r"^-{3,}\s*\n(.*?)\n-{3,}\s*$", re.MULTILINE | re.DOTALL
 )

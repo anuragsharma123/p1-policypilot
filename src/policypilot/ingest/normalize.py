@@ -6,6 +6,8 @@ from policypilot.model import FileRecord, NormalizedRecord
 
 DATE_FORMATS = ["%Y-%m-%d", "%B %d, %Y"]
 
+# A whole version number, optionally written with ".0": "2" or "2.0" -> group 1 = "2".
+# "2.5", "v2" and "" do not match.
 VERSION_FORMAT = re.compile(r"^(\d+)(?:\.0)?$")
 
 

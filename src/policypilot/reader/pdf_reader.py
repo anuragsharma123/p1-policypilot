@@ -6,9 +6,14 @@ from pypdf import PdfReader
 
 from policypilot.reader.docx_reader import _parse_key_line
 
+# A date row with a label, e.g. "Effective Date 2022-03-01" or "Issue date: March 1, 2022".
+# Group 1 = label: starts with Effective / Issue / Issued / Edition and ends with "date".
+# The colon is optional (table rows have none). Group 2 = the date text.
 DATE_KEY_COLON = re.compile(
     r"^((?:Effective|Issue|Issued|Edition)[A-Za-z /]*[Dd]ate):?\s+(.+)$"
 )
+# A date inside a sentence, e.g. "Version 4 — Effective January 1, 2025".
+# Group 1 = the long-form date after "Effective": Month D, YYYY.
 DATE_KEY_PLAIN_TEST = re.compile(r"Effective\s+([A-Z][a-z]+\s\d{1,2},\s\d{4})")
 
 

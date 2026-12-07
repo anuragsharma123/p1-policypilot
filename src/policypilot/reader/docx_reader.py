@@ -4,6 +4,9 @@ from pathlib import Path
 from docx import Document
 from docx.document import Document as DocxDocument
 
+# A "Key: value" header line, e.g. "Effective Date: 2023-06-05".
+# Group 1 = key: starts with a letter, then up to 39 letters, spaces or / ( ) & -
+# Group 2 = value: everything after the colon (leading spaces skipped).
 KEY_LINE = re.compile(r"^([A-Za-z][A-Za-z /()&-]{0,39}):\s*(.+)$")
 TABLE_EXPECTED_HEADER = ["Document ID", "Memo ID"]
 LINE_EXPECTED_HEADER = ["Version", "Document ID", "Memo ID"]
