@@ -43,6 +43,10 @@ def read_header(html_path: Path) -> dict[str, str] | None:
 
 
 def get_lines_as_list(content) -> list[str] | None:
+    """Return the content div's text as non-empty, stripped lines (<br> counts as a new line).
+
+    Returns None when the div has no text.
+    """
     for br in content.find_all("br"):
         br.replace_with("\n")
     text = content.get_text()
@@ -59,6 +63,12 @@ def get_lines_as_list(content) -> list[str] | None:
 
 
 def read_body(html_path: Path) -> list[Block]:
+    """Read the wiki page's content div as headings, paras, list items and table rows.
+
+    Tags are taken in page order. An <li> that wraps a <p> is skipped so its text
+    is kept once (as the p). Runs of whitespace are collapsed to one space; each
+    table row becomes "| a | b |".
+    """
     html_block_list: list[Block] = []
     if not html_path.exists():
         raise FileNotFoundError(f"Body file not found: {html_path}")
