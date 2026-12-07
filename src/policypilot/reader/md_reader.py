@@ -51,7 +51,7 @@ def read_body(doc_path: Path) -> list[Block]:
     The text is split on blank lines. The front matter block and ">" notes are
     skipped; "#" lines become headings (level = number of "#"), the rest paras.
     """
-    md_block_label: list[Block] = []
+    md_block_list: list[Block] = []
     if not doc_path.exists():
         raise FileNotFoundError(f"Body file not found: {doc_path}")
     text = doc_path.read_text(encoding="utf-8")
@@ -64,14 +64,16 @@ def read_body(doc_path: Path) -> list[Block]:
             matched_skip_line = SKIPPED_LINE.search(block.strip())
             if matched_header_matter:
                 parsed_hash = len(matched_header_matter.group(1))
-                header_block = Block(
-                    text=matched_header_matter.group(2),
-                    kind="heading",
-                    level=parsed_hash,
+                md_block_list.append(
+                    Block(
+                        text=matched_header_matter.group(2),
+                        kind="heading",
+                        level=parsed_hash,
+                    )
                 )
-                md_block_label.append(header_block)
             else:
                 if matched_skip_line is None:
-                    para_block = Block(text=block.strip(), kind="para", level=0)
-                    md_block_label.append(para_block)
-    return md_block_label
+                    md_block_list.append(
+                        Block(text=block.strip(), kind="para", level=0)
+                    )
+    return md_block_list

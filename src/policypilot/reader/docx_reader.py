@@ -119,7 +119,7 @@ def read_body(doc_path: Path) -> list[Block]:
                     )
                 )
         elif block.tag == qn("w:tbl"):
-            table_data = is_table(block, doc_body)
+            table_data = table_rows(block, doc_body)
             doc_block_list.extend(table_data)
 
     return doc_block_list
@@ -128,8 +128,6 @@ def read_body(doc_path: Path) -> list[Block]:
 def heading_level(p: Paragraph) -> int | None:
     """Return the heading level from the style name ("Heading 2" -> 2), else None."""
     name = p.style.name if p.style is not None else ""
-    if name == "Title":
-        return 0
     if name.startswith("Heading "):
         try:
             return int(name.split()[-1])  # 'Heading 2' → 2
@@ -151,7 +149,7 @@ def is_list_item(p: Paragraph) -> bool:
     return list_info(p) or name.startswith("List")
 
 
-def is_table(p: BaseOxmlElement, doc: DocxDocument) -> list[Block]:
+def table_rows(p: BaseOxmlElement, doc: DocxDocument) -> list[Block]:
     """Turn a raw table element into one table_row block per row: "| a | b |"."""
     table_row_list: list[Block] = []
     table = Table(p, doc)
