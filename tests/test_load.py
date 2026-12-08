@@ -108,3 +108,30 @@ def test_supersede_data_in_version_to_right_file(loaded_db):
         "SELECT supersedes_version_id FROM versions WHERE doc_id = 'CPS-SOP-201' AND version = 1"
     ).fetchone()[0]
     assert row is not None
+
+
+def test_chunks_count(loaded_db):
+    assert _count(loaded_db, "chunks") == 8019
+
+
+def test_chunks_cover_versions_with_text(loaded_db):
+    # 486 versions minus 28 with no body text (scanned, xlsx, pptx, "[Reserved]" regs)
+    n = loaded_db.execute("SELECT COUNT(DISTINCT version_id) FROM chunks").fetchone()[0]
+    assert n == 458
+
+
+def test_chunks_link_to_existing_versions(loaded_db):
+    assert loaded_db.execute("PRAGMA foreign_key_check(chunks)").fetchall() == []
+
+
+def test_chunks_of_cps_sop_228(loaded_db):
+    rows = loaded_db.execute(
+        "SELECT c.seq, c.heading, c.text FROM chunks c"
+        " JOIN versions v ON v.version_id = c.version_id"
+        " WHERE v.doc_id = 'CPS-SOP-228' AND v.version = 1"
+        " ORDER BY c.seq"
+    ).fetchall()
+    assert len(rows) == 28
+    assert rows[0][:2] == (0, "Document Control")
+    assert rows[0][2].startswith("| Field | Value |\n| Document ID | CPS-SOP-228 |")
+    assert rows[1][:2] == (1, "1 Purpose")

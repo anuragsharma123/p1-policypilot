@@ -56,3 +56,14 @@ PRAGMA foreign_keys = ON;
     started_at      DATE, 
     kind            TEXT NOT NULL CHECK (kind IN ('baseline', 'change_feed'))
   );
+
+
+
+  CREATE TABLE IF NOT EXISTS chunks(
+    chunk_id        INTEGER PRIMARY KEY AUTOINCREMENT, 
+    version_id      TEXT NOT NULL REFERENCES versions(version_id), 
+    seq             INTEGER NOT NULL,
+    heading         TEXT NOT NULL,
+    text            TEXT NOT NULL,
+    UNIQUE (version_id, seq)        
+  );

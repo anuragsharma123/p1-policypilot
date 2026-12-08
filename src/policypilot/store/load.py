@@ -1,6 +1,8 @@
 from datetime import date
 from uuid import uuid4
 
+from policypilot.ingest.body import read_body
+from policypilot.ingest.chunk import chunk_blocks
 from policypilot.ingest.link import get_doc_type_from_id
 from policypilot.model import FileRecord, ReconEntry, VersionRecord
 
@@ -12,7 +14,8 @@ def load(
 
     Order matters because the tables reference each other:
     document -> physical_file (version_id NULL) -> versions (supersedes NULL)
-    -> fill physical_file.version_id -> fill supersedes -> runs + recon_log.
+    -> fill physical_file.version_id -> fill supersedes -> chunks
+    -> runs + recon_log.
     """
 
     file_ids: dict[str, str] = {}
@@ -28,6 +31,7 @@ def load(
     versions_load(conn, versions, version_ids, file_ids)
     update_version_in_physical(conn, versions, version_ids, file_ids)
     update_supersede_versions(conn, versions, version_ids)
+    load_chunks(conn, versions, version_ids)
     cur = conn.execute(
         "INSERT INTO runs (started_at, kind) VALUES (?, ?)",
         (date.today().isoformat(), "baseline"),
@@ -163,4 +167,27 @@ def update_supersede_versions(
     conn.executemany(
         "UPDATE versions SET supersedes_version_id = ? WHERE version_id = ?",
         supersede_list,
+    )
+
+
+def load_chunks(
+    conn, versions: list[VersionRecord], version_ids: dict[tuple[str, int], str]
+):
+    """Read each version's content file, chunk it and insert the chunks.
+
+    chunk_id is filled by SQLite; version_id comes from version_ids by
+    (doc_id, version). Versions with no body text get no chunks.
+    """
+    chunk_rows: list[tuple[str, int, str, str]] = []
+    for v in versions:
+        blocks = read_body(v.content_file)
+        chunks = chunk_blocks(blocks, (v.doc_id, v.version))
+        for chunk in chunks:
+            chunk_rows.append(
+                (version_ids[chunk.version_key], chunk.seq, chunk.heading, chunk.text)
+            )
+
+    conn.executemany(
+        "INSERT INTO chunks (version_id, seq, heading, text) VALUES (?, ?, ?, ?)",
+        chunk_rows,
     )
