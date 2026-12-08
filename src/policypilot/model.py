@@ -68,3 +68,18 @@ class Block:
     kind: str
     text: str
     level: int = 0
+
+
+@dataclass
+class Chunk:
+    """A piece of one version's text that is searched and cited.
+
+    text is the original blocks joined with newlines (unchanged, for exact
+    quotes); heading is the section it sits under (used only as a prefix when
+    embedding); seq is its position within the version.
+    """
+
+    text: str
+    heading: str
+    seq: int
+    version_key: tuple[str, int]  # (doc_id, version)
