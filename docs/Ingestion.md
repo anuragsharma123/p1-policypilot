@@ -221,7 +221,6 @@ Run this from the repository root, because the data paths are relative. The `out
 ## Not covered yet / open points
 
 - **Change feed (M5):** `changes/release-*` events (UPSERT / RETIRE / DELETE) are not applied yet. The schema already has `runs.kind = 'change_feed'` and `physical_file.deleted_on` for them.
-- **Body text:** readers extract headers only. Full text extraction and chunking are part of M2.
 - **xlsx / pptx:** no reader; these files rely on the registry.
 - **Email officialness:** emails are treated as official for now (TODO in `walk.py`).
 - **Re-runs:** `load()` assumes an empty database. Running it twice on the same file fails on the unique `file_path`.
