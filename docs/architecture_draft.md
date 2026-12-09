@@ -31,7 +31,7 @@ flowchart TB
 
     Quarantine[/"quarantine + review"/]
     ReconLog[/"reconciliation log"/]
-    ChunkEmbed["Chunks + Vectors (M2)<br/> read body → blocks → chunk at a heading or ~300 words → embed heading + text"]
+    ChunkEmbed["Chunks + Vectors (M2)<br/> read body → blocks → chunk at a heading or ~300 words → embed heading path + text"]
       
 
 

@@ -217,7 +217,7 @@ CREATE TABLE chunks(
     chunk_id int PRIMARY KEY
     version_id FK to  versions      -- Reference to the version of which this chunk belongs
     text text                       -- text that has been chunked . **(2)
-    heading text                    -- nearest heading above the text . It can be same across chunks
+    heading text                    -- full heading path above the text, e.g. "WI-011 — Calculating business days > Procedure" ('' when the file has no headings, e.g. pdf, eml). It can be same across chunks
     seq int                         -- its the numbering to each text across the version of the file.(**3)
     UNIQUE(version_id, seq),        -- the given chunk will be of unique so that no two chunks in a version share same number
     embedding BLOB                  -- vector value of the text produced by the embedding model. (**4)
@@ -245,7 +245,13 @@ Track run through source_system and change_feed to update the tables
 
 **(1) Sharepoint files have _Versions/ and Archive (do not use) folder . THese should also be ingested like others. Their dates should follow rule 1. Also note, Regulations history starts 2017-01-01. Prior to that it should mention , no reference available. Similarly Calendar too references 2017–2027 dates , any date beyond this will be have no reference to follow. 
 
-**(2) - Going with an approach of text between two headers or max of 300 words, so that we have minimum chunks ~8,019 instead of  ~51,000. Citations can be a single line paragraph as well. Keeping chunk of this format will directly give the quotes of the citation. But if the section is spread across multiple chunks then its context may have partial data. To overcome it the chunks will be prefixed with the headings, a summary line like "Reg E § 1005.11 Procedures for resolving errors". The heading will be specific to embeddings only. The text will point to the actual para of the document unchanged. Header and Seq combo lets you know where the where in the version file the text will be. If any question or document requests or refers for a citation it can directly read it with header + seqgit .   
+**(2) - Going with an approach of text between two headers or max of 300 words, so that we have minimum chunks ~8,019 instead of  ~51,000. 
+Citations can be a single line paragraph as well. Keeping chunk of this format will directly give the quotes of the citation.
+ But if the section is spread across multiple chunks then its context may have partial data. 
+ To overcome it the chunks will be prefixed with the full heading path , a summary line like (e.g. WI-011 — Calculating business days > Procedure). 
+ The heading path is stored in the heading column and is prefixed to the text only for the embedding. The text will point to the actual para of the document unchanged. 
+ Heading and seq combo lets you know where in the version file the text will be. If any question or document requests or refers for a citation it can directly read it with heading + seq.   
+ Why the full path and not only the nearest heading: many headings are generic (e.g. "Purpose" in 211 chunks, "Procedure" in 124), which makes those chunks look alike. The path adds the document title, e.g. "WI-011 — Calculating business days > Purpose".
 
 (**3) each bunch of text of chunk get a number and the number will be across the version of the document. para belonging to same header might get sequential number
 
