@@ -132,6 +132,7 @@ def test_chunks_of_cps_sop_228(loaded_db):
         " ORDER BY c.seq"
     ).fetchall()
     assert len(rows) == 28
-    assert rows[0][:2] == (0, "Document Control")
+    title = "CPS-SOP-228 — Escalating Disputes to Complaints"
+    assert rows[0][:2] == (0, f"{title} > Document Control")
     assert rows[0][2].startswith("| Field | Value |\n| Document ID | CPS-SOP-228 |")
-    assert rows[1][:2] == (1, "1 Purpose")
+    assert rows[1][:2] == (1, f"{title} > 1 Purpose")
