@@ -5,10 +5,19 @@ from policypilot.store.db import create_db
 from policypilot.store.load import load
 
 
+def fake_embed_chunks(texts: list[str]) -> list[bytes]:
+    """Stand-in for the real model: one 1,536-byte BLOB (384 zero float32) per text."""
+    return [bytes(1536) for _ in texts]
+
+
 @pytest.fixture(scope="module")
 def loaded_db(tmp_path_factory):
-    conn = create_db(tmp_path_factory.mktemp("db") / "policypilot.db")
-    load(conn, *run_baseline())
+    # the real model takes 6+ minutes on the corpus; it is tested in
+    # test_embedding.py (small inputs) and test_load_slow.py (pytest -m slow)
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr("policypilot.store.load.embed_chunks", fake_embed_chunks)
+        conn = create_db(tmp_path_factory.mktemp("db") / "policypilot.db")
+        load(conn, *run_baseline())
     yield conn
     conn.close()
 
@@ -122,6 +131,14 @@ def test_chunks_cover_versions_with_text(loaded_db):
 
 def test_chunks_link_to_existing_versions(loaded_db):
     assert loaded_db.execute("PRAGMA foreign_key_check(chunks)").fetchall() == []
+
+
+def test_every_chunk_has_an_embedding(loaded_db):
+    rows = loaded_db.execute(
+        "SELECT COUNT(*), SUM(embedding IS NULL), MIN(length(embedding)),"
+        " MAX(length(embedding)) FROM chunks"
+    ).fetchone()
+    assert rows == (8019, 0, 1536, 1536)  # 384 float32 each
 
 
 def test_chunks_of_cps_sop_228(loaded_db):

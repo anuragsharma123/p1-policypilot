@@ -1,6 +1,7 @@
 from datetime import date
 from uuid import uuid4
 
+from policypilot.embedding.embedding import embed_chunks
 from policypilot.ingest.body import read_body
 from policypilot.ingest.chunk import chunk_blocks
 from policypilot.ingest.link import get_doc_type_from_id
@@ -182,12 +183,18 @@ def load_chunks(
     for v in versions:
         blocks = read_body(v.content_file)
         chunks = chunk_blocks(blocks, (v.doc_id, v.version))
-        for chunk in chunks:
+        vectors = embed_chunks([chunk.heading + "\n" + chunk.text for chunk in chunks])
+        for chunk, vec in zip(chunks, vectors):
             chunk_rows.append(
-                (version_ids[chunk.version_key], chunk.seq, chunk.heading, chunk.text)
+                (
+                    version_ids[chunk.version_key],
+                    chunk.seq,
+                    chunk.heading,
+                    chunk.text,
+                    vec,
+                )
             )
-
     conn.executemany(
-        "INSERT INTO chunks (version_id, seq, heading, text) VALUES (?, ?, ?, ?)",
+        "INSERT INTO chunks (version_id, seq, heading, text, embedding) VALUES (?, ?, ?, ?, ?)",
         chunk_rows,
     )

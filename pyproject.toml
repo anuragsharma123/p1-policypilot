@@ -8,6 +8,7 @@ authors = [
 requires-python = ">=3.12"
 dependencies = [
     "beautifulsoup4>=4.15.0",
+    "fastembed>=0.9.1",
     "pypdf>=7.2.0",
     "python-docx>=1.2.0",
 ]
@@ -17,6 +18,11 @@ policypilot = "policypilot:main"
 
 [tool.ruff]
 extend-exclude = ["scripts"]
+
+[tool.pytest.ini_options]
+# slow tests (real embedding of the whole corpus) run only with: pytest -m slow
+addopts = "-m 'not slow'"
+markers = ["slow: real full-corpus embedding, several minutes"]
 
 [build-system]
 requires = ["uv_build>=0.13.10,<0.14.0"]

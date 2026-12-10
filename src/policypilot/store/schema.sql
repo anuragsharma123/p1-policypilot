@@ -65,5 +65,6 @@ PRAGMA foreign_keys = ON;
     seq             INTEGER NOT NULL,
     heading         TEXT NOT NULL,
     text            TEXT NOT NULL,
+    embedding       BLOB,
     UNIQUE (version_id, seq)        
   );
