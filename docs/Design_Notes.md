@@ -84,7 +84,8 @@ Registry:     (dms_export.csv)                   ← fallback
 2. Always look for the effective date, not the last modified date. We are tracking when a particular document is in force.
 Example: JA-114 v2: the registry's last_modified is 2021-09-27, but the file says Effective: 2021-09-01. Using the wrong field shifts its validity window by 26 days.
 
-3. Status is present in the registry, but it may not be the correct state. We calculate the status from valid_from and valid_to with as_of.
+3. Status is present in the registry, but it may not be the correct state. We calculate the status from valid_from and valid_to with as_of. Every search must accept a question and an as-of date. The resultant output must be top K chunk along with  doc_id, version, heading, seq, text. A version of file is active if valid_from ≤ as_of < valid_to. If valid_to is null, the version is either in force or not yet in force.
+
 Example:
  JA-114 v1 [2018-02-01 ── 2021-09-01)
 
@@ -154,7 +155,7 @@ Answer: No, it was late. Cite POL-001 v2.
 8. Facts (e.g. valid_from) are stored in the DB and stay true until the files are scanned again. A derived value, like valid_to, can go stale if its inputs change. A computed value, like the status of a document, depends on the question and its as-of date: if the document is in force on that date, the status is active; it is superseded if a newer version is in force on that date; and it is not yet in force if the as-of date is before the version's valid_from.
   
 
-9. Shared-drive files are not official, but they are searchable. Some cases may require us to refer to those files as unofficial evidence. Files with no doc_id and no date will be kept as files only, no version (e.g. the metrics spreadsheets).
+9. Shared-drive files are not official, but they are searchable. Some cases may require us to refer to those files as unofficial evidence. Files with no doc_id and no date will be kept as files only, no version (e.g. the metrics spreadsheets). 
 Example 
  "target_path": "shared-drive/S_CPS_Disputes/Legacy/Provisional Credit Procedure FINAL.docx",
  comment": "Unofficial copy of legacy DOP-211 v2 removed by Records Management (MEMO-2026-11)."
@@ -170,8 +171,16 @@ Example
 
 11. If two files map to the same version, always use the official file. If only an unofficial copy exists, flag its chunks as unofficial. If a copy's text differs (sha256 mismatch), it's not the same version; it's a separate unofficial item.
 
-12. Regulations also need to be added as documents. Although they do not have doc_id we can assume and give one like REG-E-1005.11. Some version have identical text like version 2-4 of 1005.11. We should go with the version that was active at the as of time. Only add .md files, versions_index.csv is not needed  because the dates come from each file's front matter. Versions are numbered sequential (1, 2, 3…) per doc_id, in order of version_effective_date 
+12. Regulations also need to be added as documents. Although they do not have doc_id we can assume and give one like REG-E-1005.11. Some version have identical text like version 2-4 of 1005.11. We should go with the version that was active at the as of time. Only add .md files, versions_index.csv is not needed  because the dates come from each file's front matter. Versions are numbered sequential (1, 2, 3…) per doc_id, in order of version_effective_date. Only chunks of a version is in force are searched.
+If a version has no valid_from then its never in force so hence wont be part of search
 
+For example:
+ The version with no valid_from is IA-2025-02 v1, an internal audit, not a regulation.                    
+
+13. Searching for a record will a merge effort of a 
+  vector search ( compare question vector with every chunk vector) and  keyword search(FTS5 finds the question's words in heading + text). Each chunk gets 1/(60 + rank) from each list where "rank" is the position after sorting each list by its own score, worked out per question. Keep keyword + RRF only if recall is higher than vector-only. All the results should be sorted based on the two points are summed per chunk sorted by the total, and the top k returned   
+
+14. To know the search is working is based on 117 questions  in eval/questions_public.jsonl. The result will contain a chunk that has  the citation quote in the top k. for better output build vector-only first and measure it; add keyword + RRF and measure again.
 
 ### System Architecture
 Here is how I would design my system to track the files and help answer the questions.
