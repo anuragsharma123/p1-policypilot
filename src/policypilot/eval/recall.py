@@ -3,7 +3,7 @@
 A citation counts as found when one of the top k hits has the same
 (doc_id, version) and its text contains the citation's quote. Run with:
 
-    uv run python -m policypilot.search.recall [k]
+    uv run python -m policypilot.eval.recall [k]
 """
 
 import json

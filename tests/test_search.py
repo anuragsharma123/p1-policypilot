@@ -4,13 +4,13 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from policypilot.model import Hit
-from policypilot.search.recall import (
+from policypilot.eval.recall import (
     citation_found,
     load_questions,
     normalize,
     recall_at_k,
 )
+from policypilot.model import Hit
 from policypilot.search.search import in_force_chunks, vector_search
 from policypilot.store.db import create_db
 
