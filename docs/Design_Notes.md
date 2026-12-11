@@ -182,6 +182,14 @@ For example:
 
 14. To know the search is working is based on 117 questions  in eval/questions_public.jsonl. The result will contain a chunk that has  the citation quote in the top k. for better output build vector-only first and measure it; add keyword + RRF and measure again.
 
+### Approaching the LLms
+
+15. For each question, the agent receives the question and its as_of date, and decides itself what to look up by calling tools (search_policies; query_cases and business_days in M3b). The agent relies Prediction (answer, citations [doc_id, version, quote], reg_refs, refused). Every quote is checked word for word against the cited version in our code, and failures are dropped. Our code changes the answer to refused when every quote fails the check. 
+
+16. LLms calls uses LangChain create_agent with LangGraph runtime. LLm response will be parsed using ToolStrategy(Prediction) with retry on errors. recursion_limit caps the steps. As all questions are independent , there is no point for having a check-pointers. Model anthropic:claude-haiku-4-5-20251001 wil be used for development, anthropic:claude-sonnet-5-5 for the demo and final runs; key in .env (git-ignored) 
+
+17. search_policies uses as_of from the run context by default, with an optional as_of argument for "when did it start" questions. M3b adds query_cases (read-only SELECT, max rows) and business_days. Eval runs will be run in bunches of 20 with human in the loop to start next set of batch to avoid the runs.  
+
 ### System Architecture
 Here is how I would design my system to track the files and help answer the questions.
 

@@ -29,6 +29,14 @@ flowchart TB
         ChangeProcessor["Change Processor <br/>Upsert, Retire, Delete"]
     end      
 
+    subgraph AgentFlow["Agentic Flow (M3)"]
+        Questions["Question + as_of"]
+        CreateAgent["create_agent, Haiku/Sonnet"]
+        Tools["search_policies, query_cases, business_days"]
+        QuoteCheck("Prediction → quote check vs cited version")
+        Predictions[/predictions.jsonl/]
+    end
+
     Quarantine[/"quarantine + review"/]
     ReconLog[/"reconciliation log"/]
     ChunkEmbed["Chunks + Vectors (M2)<br/> read body → blocks → chunk at a heading or ~300 words → embed heading path + text"]
@@ -52,6 +60,14 @@ flowchart TB
     ChangeProcessor --> |upsert files| Walk
     ChangeProcessor --> |events dates| Reconcile
     ChangeProcessor --> |Retire/Delete| KnowledgeDB
+    Questions --> CreateAgent
+    CreateAgent <--> |loop: call tool, get result| Tools   
+    Tools       --> |search_policies: in-force chunks| KnowledgeDB
+    Tools       --> |query_cases, M3b| CaseDB
+    Tools       --> |business_days, M3b| Calendar
+    CreateAgent       --> |final Prediction| QuoteCheck
+    QuoteCheck  --> |read the cited version's chunks| KnowledgeDB  
+    QuoteCheck  --> Predictions
 ```
 
 ### Example trace: CPS-SOP-211 v1 through the pipeline
