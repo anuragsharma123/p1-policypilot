@@ -23,9 +23,12 @@ policypilot = "policypilot:main"
 extend-exclude = ["scripts"]
 
 [tool.pytest.ini_options]
-# slow tests (real embedding of the whole corpus) run only with: pytest -m slow
-addopts = "-m 'not slow'"
-markers = ["slow: real full-corpus embedding, several minutes"]
+# skipped by default; run on purpose with: pytest -m slow  /  pytest -m llm
+addopts = "-m 'not slow and not llm'"
+markers = [
+    "slow: real full-corpus embedding, several minutes",
+    "llm: calls the Claude API (costs money, needs ANTHROPIC_API_KEY)",
+]
 
 [build-system]
 requires = ["uv_build>=0.13.10,<0.14.0"]
