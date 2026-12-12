@@ -106,7 +106,7 @@ LAW (Reg E / Reg Z)          ← "required by law… the higher-order requiremen
   - Time removes JA-114 v1 (superseded in 2021).
   - Authority would settle any remaining disagreement. In this case none is left: POL-001 v4, CPS-SOP-201, FAQ-DEB-01 v2 and JA-114 v2 all agree.
 
-5. If a file is retired, its valid_to is the event's effective_from. Delete drops the file's chunks but keeps its file metadata, marking it as deleted. If change event comes of same doc_id and version, we should skip it and log the difference.
+5. If a file is retired, its valid_to is the event's effective_from. Delete drops the file's chunks but keeps its file metadata, marking it as deleted. If change event comes of same doc_id and version, we should skip it and log the difference. An UPSERT to a path that already has a live file → the old row gets deleted_on = effective_from, a new row is inserted, and recon_log reason "replaced" (vs "deleted" for DELETE).
 
 Example: RETIRE
 WI-031 v1  [ 2020-05-01 ── 2026-11-27)      ← RETIRE sets valid_to = event's effective_from
@@ -210,7 +210,7 @@ CREATE TABLE physical_file(
  source_system          -- derived from path at ingestion: PolicyHub,  Disputes Ops Library (SharePoint),OpsWiki, Exchange archive, Shared drive , eCFR, Consumer Compliance Committee 
  is_official boolean    -- derived from source_system at ingestion
  version_id FK to versions, nullable 
- unique(file_path)
+file_path is unique among live rows (deleted_on IS NULL)
 )
 
 Logical identity of the document, using the terms used in the banking world.

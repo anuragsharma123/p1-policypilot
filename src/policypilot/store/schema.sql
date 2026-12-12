@@ -13,7 +13,7 @@ PRAGMA foreign_keys = ON;
   -- One file on disk, as found by the walk
   CREATE TABLE IF NOT EXISTS physical_file (
       file_id        TEXT PRIMARY KEY,        -- uuid4 as text
-      file_path      TEXT NOT NULL UNIQUE,    -- location of the file, relative to the data root
+      file_path      TEXT NOT NULL,    -- location of the file, relative to the data root
       sha256         TEXT NOT NULL,           -- content hash, to detect a changed source
       deleted_on     DATE,                    -- set when the file disappears; row is kept for history
       source_system  TEXT NOT NULL CHECK (source_system IN (
@@ -22,6 +22,7 @@ PRAGMA foreign_keys = ON;
       is_official    BOOLEAN NOT NULL,        -- derived from source_system at ingestion
       version_id     TEXT REFERENCES versions(version_id)   -- nullable: not every file maps to a version
   );
+  CREATE UNIQUE INDEX IF NOT EXISTS physical_file_live_path  ON physical_file (file_path) WHERE deleted_on IS NULL;
 
   -- One version of a document
   CREATE TABLE IF NOT EXISTS versions (
@@ -41,7 +42,7 @@ PRAGMA foreign_keys = ON;
   CREATE TABLE IF NOT EXISTS recon_log (
       log_id          INTEGER PRIMARY KEY AUTOINCREMENT,
       run_id          INTEGER NOT NULL REFERENCES runs,          -- separates the baseline run from M5 / change-feed / re-runs
-      step            TEXT NOT NULL CHECK (step IN ('walk', 'registry', 'reconcile', 'link')),
+      step            TEXT NOT NULL CHECK (step IN ('walk', 'registry', 'reconcile', 'link', 'change_feed')),
       path            TEXT,                   -- file path the decision is about
       field           TEXT,                   -- field being decided (valid_from, owner, title, ...)
       header_value    TEXT,                   -- value found in the file header
