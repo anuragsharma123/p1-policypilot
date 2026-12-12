@@ -72,7 +72,8 @@ The proposed system should help resolve the dispute in a case by providing the r
 
 ### Rules that decide how the agent responds to questions
 
-1. When a piece of information is present in multiple sources, this is the precedence the agent should follow. For example, an effective date may be present in a policy, a change event or a memo.
+1. When a piece of information is present in multiple sources, this is the precedence the agent should follow. For example, an effective date may be present in a policy, a change event or a memo. This applies to fields that more than one source provides like valid_from, version, doc_id, title. sha256 is always computed from the file. when ever there is  a mismatch, skip the event, log it, continue the release.
+  
 Source precedence: Change feed > Header in the file > Registry (if no other option is present). The precedence also applies when two source have a value. Version defaults to 1 if its not present any where (e.g. emails). Dates will not be set a default value if not present at any source (e.g. IA-2025-02). Defaults and missing values are written to the reconciliation log for review.
 
 Example
@@ -93,7 +94,7 @@ Example:
   asked with as_of 2026-11-23  → superseded
   asked with as_of 2017-01-01  → not yet in force
 
-4. Time is always essential here: it determines which version is in force, so it takes first precedence in any decision. If there is still a conflict, authority takes precedence. The order of authority is defined in POL-011.
+4. Time is always essential here: it determines which version is in force, so it takes first precedence in any decision. If there is still a conflict, authority takes precedence. This rule always applies. The order of authority is defined in POL-011.
 
 LAW (Reg E / Reg Z)          ← "required by law… the higher-order requirement controls"
     └─ Policy        (POL)
@@ -105,15 +106,19 @@ LAW (Reg E / Reg Z)          ← "required by law… the higher-order requiremen
   - Time removes JA-114 v1 (superseded in 2021).
   - Authority would settle any remaining disagreement. In this case none is left: POL-001 v4, CPS-SOP-201, FAQ-DEB-01 v2 and JA-114 v2 all agree.
 
+5. If a file is retired, its valid_to is the event's effective_from. Delete drops the file's chunks but keeps its file metadata, marking it as deleted. If change event comes of same doc_id and version, we should skip it and log the difference.
 
-5. If a file is retired, its valid_to is the event's effective_from. Delete drops the file's chunks but keeps its file metadata, marking it as deleted.
 Example: RETIRE
-WI-031 v1  [2019-… ── 2026-11-27)      ← RETIRE sets valid_to = event's effective_from
+WI-031 v1  [ 2020-05-01 ── 2026-11-27)      ← RETIRE sets valid_to = event's effective_from
 Example: DELETE file
 path:        shared-drive/S_CPS_Disputes/Legacy/Provisional Credit Procedure FINAL.docx
-  identified_as: copy of DOP-211 v2          ← worked out at ingestion, in part (a)
+  the event's comment says it is a copy of DOP-211 v2
   deleted_on:  2026-11-27
   reason:      evt_r2_091, MEMO-2026-11
+
+ Example of re-applying the same (doc_id, version):
+    same sha → skip, log "already applied"; different sha → skip, log "needs review".        
+
 
 6. The as-of date is determined by the intent of the question: it can be when the dispute was filed, or when the statement was sent.
 Example:
@@ -244,7 +249,7 @@ Storing Reconcile log in DB
  CREATE TABLE recon_log(
     log_id, PRIMARY KEY
     run_id                 -- separates the baseline run from the M5 runs. If its ingestion induced or change feed , or rerun         
-    step                   -- holds the ingest step (walk, registry, reconcile or link)
+    step                   -- holds the ingest step (walk, registry, reconcile or link, change_feed)
     path                   -- file path 
     field                  -- field in action 
     header_value           -- details from  header
