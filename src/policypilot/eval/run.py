@@ -1,7 +1,17 @@
+import json
 import sqlite3
+from pathlib import Path
 
+from langgraph.errors import GraphRecursionError
+
+from policypilot.agent.agent import build_agent, run_config
 from policypilot.agent.schemas import Citation, Prediction
+from policypilot.agent.state import QuestionContext
 from policypilot.eval.recall import findable
+
+QUESTIONS = Path("eval/questions_public.jsonl")
+REAL_DB = Path("out/policypilot.db")
+SUBMISSION_FILE = Path("submission/predictions.jsonl")
 
 
 def check_quotes(
@@ -39,3 +49,86 @@ def check_quotes(
         )
 
     return (prediction.model_copy(update={"citations": kept}), dropped)
+
+
+def to_line(q: dict, prediction: Prediction) -> dict:
+    """One predictions.jsonl record: id and as_of from the question, the rest from the prediction."""
+    json_data: dict = {}
+    json_data["id"] = q["id"]
+    json_data["answer"] = prediction.answer
+    json_data["as_of"] = q["as_of"]
+    json_data["citations"] = [c.model_dump() for c in prediction.citations]
+    json_data["reg_refs"] = prediction.reg_refs
+    json_data["refused"] = prediction.refused
+    return json_data
+
+
+def answer_question(agent, q: dict) -> Prediction:
+    result = agent.invoke(
+        {"messages": [{"role": "user", "content": q["question"]}]},
+        context=QuestionContext(as_of=q["as_of"]),
+        config=run_config(),
+    )
+    return result["structured_response"]
+
+
+def read_jsonl(path: Path = QUESTIONS) -> list[dict]:
+    rows = []
+    with path.open(encoding="utf-8") as f:
+        for line in f:
+            line = line.strip()
+            if line:  # skip blank lines
+                rows.append(json.loads(line))
+    return rows
+
+
+def write_jsonl(final_answer: str, output_path: Path = SUBMISSION_FILE):
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    with open(output_path, "a", encoding="utf-8") as f:
+        f.write(final_answer)
+
+
+def run_batch(n: int = 20):
+    questions = read_jsonl()
+    agent = build_agent()
+    final_answer = []
+    refused_cnt = 0
+    dropped_cnt = 0
+    answered_questions = set()
+    if SUBMISSION_FILE.exists():
+        answered_questions = {p["id"] for p in read_jsonl(SUBMISSION_FILE)}
+    question_queue = [q for q in questions if q["id"] not in answered_questions][:n]
+    conn = sqlite3.connect(REAL_DB)
+    for row in question_queue:
+        try:
+            llm_result = answer_question(agent, row)
+            matching_cite, dropped = check_quotes(conn, llm_result)
+            final_line = to_line(row, matching_cite)
+            write_jsonl(json.dumps(final_line) + "\n")
+            final_answer.append(final_line)
+            dropped_cnt += dropped
+            if matching_cite.refused:
+                refused_cnt += 1
+        except GraphRecursionError as e:
+            failed_predicate = Prediction(
+                refused=True,
+                citations=[],
+                answer="Agent ran out of steps to answer this question",
+            )
+            failed_answer = to_line(row, failed_predicate)
+            refused_cnt += 1
+            final_answer.append(failed_answer)
+            write_jsonl(json.dumps(failed_answer) + "\n")
+            print(f"error msg {e}")
+
+    total_questions = len(questions)
+    answered_questions_cnt = len(final_answer) + len(answered_questions)
+    pending_questions = total_questions - answered_questions_cnt
+    print(
+        f"Total Questions: {total_questions} answered: {answered_questions_cnt} pending: {pending_questions} answer_refused: {refused_cnt} answer_dropped: {dropped_cnt}"
+    )
+    conn.close()
+
+
+if __name__ == "__main__":
+    run_batch()
