@@ -1,6 +1,6 @@
 ```mermaid
 ---
-title: Policy Pilot <WIP>
+title: Policy Pilot
 ---
 
 flowchart TB
@@ -32,7 +32,7 @@ flowchart TB
     subgraph AgentFlow["Agentic Flow (M3)"]
         Questions["Question + as_of"]
         CreateAgent["create_agent, Haiku/Sonnet"]
-        Tools["search_policies, query_cases, business_days"]
+        Tools["search_policies<br>query_cases (planned)<br>business_days (planned)"]
         QuoteCheck("Prediction → quote check vs cited version")
         Predictions[/predictions.jsonl/]
     end
@@ -63,8 +63,8 @@ flowchart TB
     Questions --> CreateAgent
     CreateAgent <--> |loop: call tool, get result| Tools   
     Tools       --> |search_policies: in-force chunks| KnowledgeDB
-    Tools       --> |query_cases, M3b| CaseDB
-    Tools       --> |business_days, M3b| Calendar
+    Tools       --> |"query_cases (planned) M3b"| CaseDB
+    Tools       --> |"business_days (planned), M3b"| Calendar
     CreateAgent       --> |final Prediction| QuoteCheck
     QuoteCheck  --> |read the cited version's chunks| KnowledgeDB  
     QuoteCheck  --> Predictions
