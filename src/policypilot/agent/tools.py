@@ -1,5 +1,9 @@
-"""Tools the agent can call: search_policies, as-of vector search over the
-chunks of the versions in force on the question's date.
+"""Tools the agent can call.
+
+search_policies: as-of vector search over the chunks of the versions in force
+    on the question's date.
+get_case: one dispute case from the case database (read-only), with its
+    disputed transaction and its events.
 """
 
 import sqlite3
@@ -8,6 +12,8 @@ from langchain.tools import ToolRuntime, tool
 
 from policypilot.agent.state import QuestionContext
 from policypilot.search.search import vector_search
+
+CASE_DB = "data/db/harborline_disputes.sqlite"
 
 
 @tool
@@ -36,4 +42,68 @@ def search_policies(
         return f"No documents in force on {date}"
     for hit in search_results:
         response_text.append(f"{hit.doc_id} v{hit.version} {hit.heading}\n{hit.text}")
+    return "\n\n".join(response_text)
+
+
+@tool
+def get_case(case_id: str) -> str:
+    """Look up one dispute case by its id, e.g. HL-2021-005253.
+
+    Use it when the question names a case. Returns three blocks:
+    - Case: every field of the case, e.g. notice_date, claim_type,
+      regulation, amount, provisional_credit_date, determination_date,
+      procedure_version. None means no value was recorded.
+    - Disputed transaction: the transaction the case disputes. Its channel
+      is the real payment type (ATM, POS, ACH, WIRE, ...); trust it over the
+      case's coverage_note.
+    - Events: one line per event, oldest first: date, type, detail.
+
+    The case data has no as-of date; the deadlines that apply come from the
+    policies (search_policies) in force on the case's dates.
+
+    Args:
+        case_id: The case id as written in the question, e.g. "HL-2021-005253".
+    """
+    conn = sqlite3.connect(f"file:{CASE_DB}?mode=ro", uri=True)
+    conn.row_factory = sqlite3.Row
+    case_detail = conn.execute(
+        "SELECT * FROM dispute_cases WHERE case_id = ?", (case_id,)
+    ).fetchone()
+    if case_detail is None:
+        conn.close()
+        return f"No case {case_id} in the case database"
+    case_transaction_details = conn.execute(
+        "SELECT * FROM transactions WHERE txn_id = ?", (case_detail["txn_id"],)
+    ).fetchall()
+    case_events = conn.execute(
+        "SELECT event_date, event_type, detail FROM case_events WHERE case_id = ? ORDER BY event_date",
+        (case_id,),
+    ).fetchall()
+    conn.close()
+
+    response_text: list[str] = []
+    response_text.append(
+        "Case\n" + ", ".join(f"{k}={v}" for k, v in dict(case_detail).items())
+    )
+
+    if not case_transaction_details:
+        response_text.append(f"Disputed transaction {case_detail['txn_id']} not found")
+    else:
+        transaction_str = ""
+        for transaction in case_transaction_details:
+            transaction_str += ", ".join(
+                f"{k}={v}" for k, v in dict(transaction).items()
+            )
+        response_text.append("Disputed transaction\n" + transaction_str)
+
+    if not case_events:
+        response_text.append(f"Events not found for case {case_id}")
+    else:
+        event_str = ""
+        for event in case_events:
+            event_str += (
+                f"{event['event_date']} {event['event_type']}: {event['detail']}\n"
+            )
+        response_text.append("Events\n" + event_str.rstrip())
+
     return "\n\n".join(response_text)

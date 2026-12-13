@@ -8,7 +8,7 @@ from langchain.agents.structured_output import ToolStrategy
 
 from policypilot.agent.schemas import Prediction
 from policypilot.agent.state import QuestionContext
-from policypilot.agent.tools import search_policies
+from policypilot.agent.tools import get_case, search_policies
 
 DEFAULT_MODEL = "anthropic:claude-haiku-4-5-20251001"
 SYSTEM_PROMPT = """You are Policy Pilot agent. You will answer questions asked based on the documents returned by search_policies. 
@@ -35,7 +35,7 @@ def build_agent(model=DEFAULT_MODEL):
     """
     return create_agent(
         model=model,
-        tools=[search_policies],
+        tools=[search_policies, get_case],
         system_prompt=SYSTEM_PROMPT,
         context_schema=QuestionContext,
         response_format=ToolStrategy(
