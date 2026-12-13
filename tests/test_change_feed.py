@@ -10,6 +10,7 @@ from policypilot.change_feed.change_feed import (
     make_file_record_from_event,
     read_event_jsonl,
     save_log,
+    write_changes_applied,
     write_delete_event,
     write_retire_event,
     write_upsert_event,
@@ -538,3 +539,47 @@ def test_log_entry_works_without_target_path_or_event_id():
         "skipped: unknown action",
         None,
     )
+
+
+# --- write_changes_applied ---
+
+
+def test_changes_applied_has_one_table_per_release_and_one_row_per_event(
+    conn, events, tmp_path
+):
+    entries = []
+    for release, evs in events.items():
+        for event in evs:
+            if event["action"] == "UPSERT":
+                entries += write_upsert_event(conn, release, event)
+            elif event["action"] == "RETIRE":
+                entries += write_retire_event(conn, event)
+            else:
+                entries += write_delete_event(conn, event)
+    out = tmp_path / "changes_applied.md"
+    write_changes_applied(events, entries, 7, out)
+    text = out.read_text()
+    assert text.startswith("# Changes applied")
+    assert "Run 7" in text
+    assert [line for line in text.splitlines() if line.startswith("## ")] == [
+        f"## {R1}",
+        f"## {R2}",
+        f"## {R3}",
+    ]
+    rows = [line for line in text.splitlines() if line.startswith("| evt_")]
+    assert len(rows) == 7
+    assert "nothing logged" not in text
+    sop = next(r for r in rows if r.startswith("| evt_r1_001"))
+    assert "CPS-SOP-211 v3" in sop and "superseded" in sop
+    delete = next(r for r in rows if r.startswith("| evt_r2_091"))
+    assert "Provisional Credit Procedure FINAL.docx" in delete
+
+
+def test_changes_applied_escapes_pipes_in_values(tmp_path):
+    event = {"event_id": "evt_p", "action": "UPSERT", "doc_id": "D-1", "version": 1}
+    entry = log_entry(event, "title", "change_feed wins", "a | b", "c")
+    out = tmp_path / "c.md"
+    write_changes_applied({"release-01_x": [event]}, [entry], 1, out)
+    row = next(line for line in out.read_text().splitlines() if "evt_p" in line)
+    assert "a \\| b" in row
+    assert row.count(" | ") == 4  # 5 cells, no extra columns

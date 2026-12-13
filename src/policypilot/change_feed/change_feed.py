@@ -20,6 +20,7 @@ from policypilot.store.load import (
 CHANGES_DIR = Path("changes/")
 DB_PATH = "out/policypilot.db"
 TMP_DB_PATH = "out/test_m5.db"
+CHANGES_APPLIED = Path("submission/changes_applied.md")
 NONE_FIELD_CHECK = ["version", "doc_id", "title"]
 
 
@@ -498,10 +499,80 @@ def save_log(conn: sqlite3.Connection, entries: list[ReconEntry]) -> int:
     return run_id
 
 
+def _describe(entry: ReconEntry) -> str:
+    """One entry as text, e.g. 'change_feed wins (title): Ops Bulletin: ...'."""
+    text = entry.reason
+    if entry.field and not entry.reason.startswith(("applied", "skipped: already")):
+        text += f" ({entry.field})"
+    if entry.chosen:
+        text += f": {entry.chosen}"
+    if entry.header_value is not None:
+        text += f" [was: {entry.header_value}]"
+    return text
+
+
+def write_changes_applied(
+    events_by_release: dict[str, list[dict]],
+    entries: list[ReconEntry],
+    run_id: int,
+    out_path: Path = CHANGES_APPLIED,
+) -> None:
+    """Write submission/changes_applied.md: what was done for each event, per release.
+
+    One table per release (in order), one row per event; the last column joins
+    that event's recon_log entries (reason, field, value used, old value).
+    """
+    by_event: dict[str | None, list[ReconEntry]] = {}
+    for entry in entries:
+        by_event.setdefault(entry.event_id, []).append(entry)
+
+    n_events = sum(len(events) for events in events_by_release.values())
+    lines = [
+        "# Changes applied",
+        "",
+        (
+            f"Run {run_id} · {date.today().isoformat()} · {n_events} events · "
+            f"{len(entries)} log rows (recon_log, step = change_feed)"
+        ),
+        "",
+        "Rule 1: the change feed wins over the file header; differences are logged.",
+        "Option B: a replaced file keeps its row with deleted_on set.",
+    ]
+    for release, events in events_by_release.items():
+        lines += [
+            "",
+            f"## {release}",
+            "",
+            "| Event | Action | Document | Effective | What the system did |",
+            "|---|---|---|---|---|",
+        ]
+        for event in events:
+            if event.get("doc_id"):
+                document = f"{event['doc_id']} v{event.get('version')}"
+            else:
+                document = Path(event.get("target_path", "")).name
+            done = "; ".join(
+                _describe(e) for e in by_event.get(event.get("event_id"), [])
+            )
+            cells = [
+                event.get("event_id", ""),
+                event.get("action", ""),
+                document,
+                event.get("effective_from", ""),
+                done or "nothing logged",
+            ]
+            lines.append(
+                "| " + " | ".join(str(c).replace("|", "\\|") for c in cells) + " |"
+            )
+
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
 if __name__ == "__main__":
     events_by_release = read_event_jsonl()
     print([len(events) for events in events_by_release.values()])
-    conn = sqlite3.connect(TMP_DB_PATH)
+    conn = sqlite3.connect(DB_PATH)
     conn.row_factory = sqlite3.Row
     all_entries: list[ReconEntry] = []
     for release, events in events_by_release.items():
@@ -523,6 +594,7 @@ if __name__ == "__main__":
     run_id = save_log(conn, all_entries)
     conn.commit()
     conn.close()
+    write_changes_applied(events_by_release, all_entries, run_id)
     print(f"run {run_id}: {len(all_entries)} log rows")
     for e in all_entries:
         print(e.event_id, e.field, e.reason, e.chosen or "")
