@@ -50,6 +50,12 @@ Correct = cites at least one version from the answer key, or refuses when the ke
 | k = 5 → 10 | report_detail, document_detail |
 | copy exactly one sentence as the quote | failed quotes |
 
+## To do before the final run
+
+| Item | Why |
+|---|---|
+| Link same-doc versions in `link_supersedes` (v1 → v2 → …), then rebuild the DB and re-apply M5 | 177 of 177 versions ≥ 2 have no `supersedes_version_id`; M1 only linked renames (DOP → CPS-SOP v1). Dates are correct, so answers are not affected; this completes the lineage. |
+
 ## Remaining schedule
 
 | When | Work |
