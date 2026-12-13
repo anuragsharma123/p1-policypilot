@@ -375,3 +375,41 @@ def test_delete_unknown_path_changes_nothing(conn, events):
         _count(conn, "SELECT COUNT(*) FROM physical_file WHERE deleted_on IS NOT NULL")
         == 0
     )
+
+
+def test_upsert_same_version_with_a_changed_file_needs_review(conn, events, capsys):
+    event = _event(events, R1, "evt_r1_001")
+    write_upsert_event(conn, R1, event)
+    v3 = _version(conn, "CPS-SOP-211", 3)["version_id"]
+    # someone edits v3's stored file in place: same version, different content
+    conn.execute(
+        "UPDATE physical_file SET sha256 = 'edited' WHERE version_id = ?", (v3,)
+    )
+    capsys.readouterr()
+    write_upsert_event(conn, R1, event)
+    assert "sha mismatch" in capsys.readouterr().out
+    assert (
+        _count(conn, "SELECT COUNT(*) FROM versions WHERE doc_id = 'CPS-SOP-211'") == 2
+    )
+
+
+def test_delete_drops_the_versions_chunks_and_keeps_the_file_row(conn, events):
+    conn.execute(
+        "INSERT INTO chunks (version_id, seq, heading, text) VALUES ('v-sop2', 0, 'h', 't')"
+    )
+    event = dict(_event(events, R2, "evt_r2_091"), target_path=SOP_PATH)
+    write_delete_event(conn, event)
+    assert _count(conn, "SELECT COUNT(*) FROM chunks WHERE version_id = 'v-sop2'") == 0
+    assert _files_at(conn, SOP_PATH) == [("2026-11-27", "v-sop2")]
+
+
+def test_retire_long_date_is_stored_as_iso(conn, events):
+    event = dict(_event(events, R2, "evt_r2_090"), effective_from="November 27, 2026")
+    write_retire_event(conn, event)
+    assert _version(conn, "WI-031", 1)["valid_to"] == "2026-11-27"
+
+
+def test_retire_unparseable_date_changes_nothing(conn, events):
+    event = dict(_event(events, R2, "evt_r2_090"), effective_from="TBD")
+    write_retire_event(conn, event)
+    assert _version(conn, "WI-031", 1)["valid_to"] is None

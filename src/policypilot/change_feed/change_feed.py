@@ -133,7 +133,8 @@ def write_upsert_event(conn: sqlite3.Connection, release_dir: str, change_event:
 
     Skipped (nothing written) for an unknown path, a sha mismatch, a field
     missing from both header and event, no usable date, or a version that is
-    already in the DB. valid_from is the event's effective_from, else the
+    already in the DB (same sha: already applied; different sha: needs review,
+    rule 5). valid_from is the event's effective_from, else the
     header's date. New doc_id -> document row first. Existing doc_id -> the
     live file at target_path gets deleted_on (option B), and the superseded
     version is closed (valid_to) and linked (supersedes_version_id).
@@ -195,6 +196,18 @@ def write_upsert_event(conn: sqlite3.Connection, release_dir: str, change_event:
         load_chunks(conn, [new_version], version_ids)
     else:
         if matched_in_version:
+            match_for_sha_value = conn.execute(
+                "SELECT * FROM physical_file where version_id = ?",
+                (matched_in_version["version_id"],),
+            ).fetchone()
+            if (
+                match_for_sha_value
+                and match_for_sha_value["sha256"] != change_event["sha256"]
+            ):
+                print(
+                    f"sha mismatch in DB data {match_for_sha_value['sha256']}!= {change_event['sha256']}. tmp will replace with log"
+                )
+                return
             print("Data already preset . tmp will replace with log")
             return
         match_target_path = conn.execute(
@@ -235,6 +248,12 @@ def write_retire_event(conn: sqlite3.Connection, change_event: dict):
     when the version is unknown or effective_from is not after its valid_from.
     """
     _, matched_in_version, _ = look_up_db(conn, change_event)
+    event_parsed_date = parse_date(change_event["effective_from"])
+    if event_parsed_date is None:
+        print(
+            "Need to review why valid_from is not present in event and records in Retire event. tmp will replace with log"
+        )
+        return
     if matched_in_version is None:
         print(
             f"Nothing to retire in {change_event['target_path']}. tmp will replace with log"
@@ -242,15 +261,15 @@ def write_retire_event(conn: sqlite3.Connection, change_event: dict):
         return
     if matched_in_version["valid_to"] is not None:
         print(
-            f"Logging the exiting valid to date {matched_in_version['valid_to']} that will be updated with {change_event['effective_from']}. tmp will replace with log"
+            f"Logging the exiting valid to date {matched_in_version['valid_to']} that will be updated with {event_parsed_date.isoformat()}. tmp will replace with log"
         )
     if (
         matched_in_version["valid_from"] is not None
-        and matched_in_version["valid_from"] < change_event["effective_from"]
+        and matched_in_version["valid_from"] < event_parsed_date.isoformat()
     ):
         conn.execute(
             "UPDATE versions SET valid_to = ? WHERE version_id = ?",
-            (change_event["effective_from"], matched_in_version["version_id"]),
+            (event_parsed_date.isoformat(), matched_in_version["version_id"]),
         )
     else:
         print(
@@ -261,22 +280,33 @@ def write_retire_event(conn: sqlite3.Connection, change_event: dict):
 def write_delete_event(conn: sqlite3.Connection, change_event: dict):
     """Apply one DELETE: the live file at target_path gets deleted_on.
 
-    Matched by path (the event has no doc_id); the row is kept for history.
+    Matched by path (the event has no doc_id); the row is kept for history
+    and the chunks of its version are dropped (rule 5: metadata only).
     Files already replaced (deleted_on set) are left alone.
     """
     match_target_path = conn.execute(
         "SELECT * FROM physical_file where file_path = ? AND deleted_on IS NULL",
         (str(change_event["target_path"]),),
     ).fetchone()
-
+    event_parsed_date = parse_date(change_event["effective_from"])
+    if event_parsed_date is None:
+        print(
+            "Need to review why valid_from is not present in event and records in Delete event. tmp will replace with log"
+        )
+        return
     if match_target_path:
         conn.execute(
             "UPDATE physical_file set deleted_on = ? where file_path = ? AND deleted_on IS NULL",
             (
-                change_event["effective_from"],
+                event_parsed_date.isoformat(),
                 str(change_event["target_path"]),
             ),
         )
+        if match_target_path["version_id"] is not None:
+            conn.execute(
+                "DELETE FROM chunks WHERE version_id = ?",
+                (match_target_path["version_id"],),
+            )
     else:
         print(
             f"Nothing to delete in {change_event['target_path']}. tmp will replace with log"
