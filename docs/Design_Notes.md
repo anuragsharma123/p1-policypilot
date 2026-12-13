@@ -191,11 +191,13 @@ For example:
 
 ### Approaching the LLms
 
-15. For each question, the agent receives the question and its as_of date, and decides itself what to look up by calling tools (search_policies; query_cases and business_days in M3b). The agent relies Prediction (answer, citations [doc_id, version, quote], reg_refs, refused). Every quote is checked word for word against the cited version in our code, and failures are dropped. Our code changes the answer to refused when every quote fails the check. 
+15. For each question, the agent receives the question and its as_of date, and decides itself what to look up by calling tools (search_policies; query_cases and business_days in M3b). The agent relies Prediction (answer, citations [doc_id, version, quote], reg_refs, refused). Every quote is checked word for word against the cited version in our code, and failures are dropped. Our code changes the answer to refused when every quote fails the check. The agent also quote the complete sentence in the result.
 
-16. LLms calls uses LangChain create_agent with LangGraph runtime. LLm response will be parsed using ToolStrategy(Prediction) with retry on errors. recursion_limit caps the steps. As all questions are independent , there is no point for having a check-pointers. Model anthropic:claude-haiku-4-5-20251001 wil be used for development, anthropic:claude-sonnet-5-5 for the demo and final runs; key in .env (git-ignored) 
+16. LLms calls uses LangChain create_agent with LangGraph runtime. LLm response will be parsed using ToolStrategy(Prediction) with retry on errors. recursion_limit caps the steps. As all questions are independent , there is no point for having a check-pointers. Model anthropic:claude-haiku-4-5-20251001 wil be used for development, anthropic:claude-sonnet-5-5 for the demo and final runs; key in .env (git-ignored)
 
 17. search_policies uses as_of from the run context by default, with an optional as_of argument for "when did it start" questions. M3b adds query_cases (read-only SELECT, max rows) and business_days. Eval runs will be run in bunches of 20 with human in the loop to start next set of batch to avoid the runs.  
+
+18. An announced change does not apply before its effective date. Time take the precedence if there is a conflict , then authority will take precedence. If a question names a document, search once more for later Memo and Bulletin to find if there are any new changes. If a search does not give a relevant answer after 2-3 attempts refuse to answer the question. If there is any kind of conflict , name the source and reason for it in the answer.
 
 ### System Architecture
 Here is how I would design my system to track the files and help answer the questions.
