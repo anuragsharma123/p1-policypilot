@@ -200,15 +200,17 @@ def write_upsert_event(conn: sqlite3.Connection, release_dir: str, change_event:
                 "SELECT * FROM physical_file where version_id = ?",
                 (matched_in_version["version_id"],),
             ).fetchone()
-            if (
-                match_for_sha_value
-                and match_for_sha_value["sha256"] != change_event["sha256"]
-            ):
+            if match_for_sha_value is None:
                 print(
-                    f"sha mismatch in DB data {match_for_sha_value['sha256']}!= {change_event['sha256']}. tmp will replace with log"
+                    "SHA value not fond in DB. This needs review. tmp will replace with log"
                 )
                 return
-            print("Data already preset . tmp will replace with log")
+            if match_for_sha_value["sha256"] != change_event["sha256"]:
+                print(
+                    f"sha mismatch in DB data {match_for_sha_value['sha256']}!= {change_event['sha256']}. This needs review. tmp will replace with log"
+                )
+                return
+            print("Data already present . tmp will replace with log")
             return
         match_target_path = conn.execute(
             "SELECT * FROM physical_file where file_path = ? AND deleted_on IS NULL",

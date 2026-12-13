@@ -413,3 +413,26 @@ def test_retire_unparseable_date_changes_nothing(conn, events):
     event = dict(_event(events, R2, "evt_r2_090"), effective_from="TBD")
     write_retire_event(conn, event)
     assert _version(conn, "WI-031", 1)["valid_to"] is None
+
+
+def test_upsert_same_version_without_a_file_row_needs_review(conn, events, capsys):
+    event = _event(events, R1, "evt_r1_001")
+    write_upsert_event(conn, R1, event)
+    v3 = _version(conn, "CPS-SOP-211", 3)["version_id"]
+    conn.execute(
+        "UPDATE versions SET content_file_id = NULL WHERE version_id = ?", (v3,)
+    )
+    conn.execute("DELETE FROM physical_file WHERE version_id = ?", (v3,))
+    capsys.readouterr()
+    write_upsert_event(conn, R1, event)
+    out = capsys.readouterr().out
+    assert "needs review" in out
+    assert "already present" not in out
+
+
+def test_upsert_same_version_same_file_is_already_applied(conn, events, capsys):
+    event = _event(events, R1, "evt_r1_001")
+    write_upsert_event(conn, R1, event)
+    capsys.readouterr()
+    write_upsert_event(conn, R1, event)
+    assert "already present" in capsys.readouterr().out
