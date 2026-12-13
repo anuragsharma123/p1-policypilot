@@ -577,11 +577,16 @@ def write_changes_applied(
     out_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
-if __name__ == "__main__":
-    events_by_release = read_event_jsonl()
-    print([len(events) for events in events_by_release.values()])
-    conn = sqlite3.connect(DB_PATH)
+def apply_change_feed(
+    conn: sqlite3.Connection, changes_dir: Path = CHANGES_DIR
+) -> tuple[dict[str, list[dict]], list[ReconEntry], int]:
+    """Apply every release in order, log it as one change_feed run, and commit.
+
+    Returns (events by release, recon_log entries, run_id); the caller writes
+    changes_applied.md. Unknown actions are logged and skipped.
+    """
     conn.row_factory = sqlite3.Row
+    events_by_release = read_event_jsonl(changes_dir)
     all_entries: list[ReconEntry] = []
     for release, events in events_by_release.items():
         for event in events:
@@ -601,6 +606,12 @@ if __name__ == "__main__":
                 )
     run_id = save_log(conn, all_entries)
     conn.commit()
+    return events_by_release, all_entries, run_id
+
+
+if __name__ == "__main__":
+    conn = sqlite3.connect(DB_PATH)
+    events_by_release, all_entries, run_id = apply_change_feed(conn)
     conn.close()
     write_changes_applied(events_by_release, all_entries, run_id)
     print(f"run {run_id}: {len(all_entries)} log rows")
