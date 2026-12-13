@@ -117,7 +117,9 @@ path:        shared-drive/S_CPS_Disputes/Legacy/Provisional Credit Procedure FIN
   reason:      evt_r2_091, MEMO-2026-11
 
  Example of re-applying the same (doc_id, version):
-    same sha → skip, log "already applied"; different sha → skip, log "needs review".        
+    same sha → skip, log "already applied"; different sha → skip, log "needs review".
+    The sha compared is the one stored for that version's file (live or replaced), not the file now at the path.
+    Version present but no file row for it → skip, log "needs review" (something is missing).
 
 
 6. The as-of date is determined by the intent of the question: it can be when the dispute was filed, or when the statement was sent.
