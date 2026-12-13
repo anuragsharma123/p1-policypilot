@@ -85,9 +85,9 @@ def group_versions(records: list[NormalizedRecord]) -> list[VersionRecord]:
 def add_valid_to(records: list[VersionRecord]) -> list[VersionRecord]:
     """Set each version's valid_to to the next version's valid_from (per doc_id).
 
-      It also links each version to the previous one (supersedes), unless a link
-      is already set (e.g. a rename). The latest version of each doc keeps
-      valid_to=None. Input is not modified.
+    It also links each version to the previous one (supersedes), unless a link
+    is already set (e.g. a rename). The latest version of each doc keeps
+    valid_to=None. Input is not modified.
     """
     new_records: list[VersionRecord] = []
     groups: dict[str, list[VersionRecord]] = {}
@@ -98,7 +98,9 @@ def add_valid_to(records: list[VersionRecord]) -> list[VersionRecord]:
         for i in range(1, len(sorted_group)):
             prev, current = sorted_group[i - 1], sorted_group[i]
             if current.supersedes is None:
-                sorted_group[i] = replace(current, supersedes=(prev.doc_id, prev.version))
+                sorted_group[i] = replace(
+                    current, supersedes=(prev.doc_id, prev.version)
+                )
         for prev, current in pairwise(sorted_group):
             new_records.append(replace(prev, valid_to=current.valid_from))
         new_records.append(sorted_group[-1])
