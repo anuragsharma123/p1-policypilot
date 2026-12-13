@@ -97,10 +97,20 @@ def test_in_force_row_has_embedding_last(small_db):
 
 
 def test_vector_search_orders_by_score(small_db):
-    hits = vector_search(small_db, "q", "2025-01-01")
+    hits = vector_search(small_db, "q", "2025-01-01", max_per_doc=None)
     assert [h.text for h in hits] == ["close match", "middle match", "far match"]
     assert hits[0].score > hits[1].score > hits[2].score
     assert all(isinstance(h, Hit) and h.version == 2 for h in hits)
+
+
+def test_vector_search_keeps_at_most_two_chunks_per_document(small_db):
+    # all 3 in-force chunks belong to POL-1: the cap keeps its 2 best
+    hits = vector_search(small_db, "q", "2025-01-01")
+    assert [h.text for h in hits] == ["close match", "middle match"]
+
+
+def test_vector_search_cap_can_be_changed(small_db):
+    assert len(vector_search(small_db, "q", "2025-01-01", max_per_doc=1)) == 1
 
 
 def test_vector_search_k_limits_hits(small_db):
@@ -181,8 +191,21 @@ def test_recall_at_5_baseline(real_db):
     # Found goes 83 -> 82: Q049 now finds OB-2026-21 v3 (+1), but for Q048
     # (as_of 11-26) all top 5 hits are OB-2026-21 v1, crowding out
     # CPS-SOP-211 v2 and EML-014 (-2).
+    # With at most 2 chunks per document (2026-12-13): 61 questions, 86
+    # citations found (cap 1: 58/85, cap 3: 60/84, no cap: 59/82); Q048 gets
+    # CPS-SOP-211 v2 back into its top 5.
     c = recall_at_k(real_db, load_questions(), k=5)
     assert c["questions"] == 110
     assert c["findable"] == 179
-    assert c["question_hit"] >= 59
-    assert c["found"] >= 82
+    assert c["question_hit"] >= 61
+    assert c["found"] >= 86
+
+
+@needs_real_db
+def test_q048_cap_lets_the_rule_in_force_back_into_the_top_5(real_db):
+    # as of 2026-11-26 the bulletin announcing $500 must not crowd out
+    # CPS-SOP-211 v2, the procedure actually in force
+    q = next(q for q in load_questions() if q["id"] == "Q048")
+    hits = vector_search(real_db, q["question"], q["as_of"])
+    assert ("CPS-SOP-211", 2) in {(h.doc_id, h.version) for h in hits}
+    assert sum(h.doc_id == "OB-2026-21" for h in hits) <= 2

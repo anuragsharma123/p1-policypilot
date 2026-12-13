@@ -28,7 +28,9 @@ def in_force_chunks(conn, as_of: str) -> list[tuple]:
     ).fetchall()
 
 
-def vector_search(conn, question: str, as_of: str, k: int = 5) -> list[Hit]:
+def vector_search(
+    conn, question: str, as_of: str, k: int = 5, max_per_doc: int | None = 2
+) -> list[Hit]:
     """Return the k in-force chunks closest in meaning to the question.
 
     The question is embedded once (with the query prefix); every in-force
@@ -45,7 +47,18 @@ def vector_search(conn, question: str, as_of: str, k: int = 5) -> list[Hit]:
     vectors = [np.frombuffer(row[-1], dtype=np.float32) for row in matching_embedding]
     stacked_vectors = np.stack(vectors)
     scores = stacked_vectors @ embedded_question
-    position = np.argsort(scores)[::-1][:k]
+    position = np.argsort(scores)[::-1]
+    doc_chunk_count: dict[str, int] = {}
+    kept: list[int] = []
+    for pos in position:
+        doc_id = matching_embedding[pos][0]
+        count = doc_chunk_count.get(doc_id, 0)
+        if max_per_doc is None or count < max_per_doc:
+            kept.append(pos)
+            doc_chunk_count[doc_id] = count + 1
+            if len(kept) == k:
+                break
+
     return [
         Hit(
             doc_id=matching_embedding[i][0],
@@ -55,5 +68,5 @@ def vector_search(conn, question: str, as_of: str, k: int = 5) -> list[Hit]:
             text=matching_embedding[i][4],
             score=float(scores[i]),
         )
-        for i in position
+        for i in kept
     ]
