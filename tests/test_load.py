@@ -109,7 +109,16 @@ def test_supersede_data_in_version(loaded_db):
     count = loaded_db.execute(
         "SELECT COUNT(*) FROM versions WHERE supersedes_version_id IS NOT NULL"
     ).fetchone()[0]
-    assert count == 35
+    assert count == 210  # 35 renames + 175 same-doc links
+
+
+def test_every_later_version_links_to_its_previous_one(loaded_db):
+    unlinked = loaded_db.execute(
+        "SELECT doc_id, version FROM versions"
+        " WHERE version > 1 AND supersedes_version_id IS NULL ORDER BY doc_id"
+    ).fetchall()
+    # the earlier versions of these two spreadsheets are not in the corpus
+    assert unlinked == [("XLS-APPROVAL", 2), ("XLS-ESC-v4", 4)]
 
 
 def test_supersede_data_in_version_to_right_file(loaded_db):
