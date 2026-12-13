@@ -23,6 +23,27 @@ Due **Sun 2026-12-13 23:59 IST = Sun 10:29 PST** (portal deadline; aim to submit
 
 Tests: 257 free tests pass; 4 `llm` tests (Claude API) pass when run.
 
+## Portal stories (AS-n)
+
+The Launchpad board (Sprint 1) tracks the work as stories `AS-1` … `AS-14`. Commit messages that start with the story id (e.g. `AS-12: …`) are linked to the story on the portal.
+
+| Story | Epic | Milestone | Status (2026-12-13) |
+|---|---|---|---|
+| AS-1 M0 setup + Design_Notes and architecture draft | Plan and architecture | M0 | done |
+| AS-2 M1 ingestion | Ingestion and document registry | M1 | done |
+| AS-3 M2a-c body text, chunks, embeddings | Ingestion and document registry | M2a–c | done |
+| AS-4 M2d as-of vector search | Retrieval with exact citations | M2d | done |
+| AS-5 M3a agent + word-for-word quote check | Retrieval with exact citations | M3a | done |
+| AS-6 M5 change feed: apply releases 01-03 | Dates, versions and change releases | M5 | done |
+| AS-7 business_days tool | Tools for deadlines and data | M3b | to do |
+| AS-8 M4 eval runner + baseline 75/117 | Evaluation and report | M4 | done |
+| AS-9 EVAL_REPORT.md | Evaluation and report | M7 | in progress |
+| AS-10 Refusal and authority prompt fixes | Conflicts and refusals | — | done (Design_Notes rule 18; EVAL_REPORT §4) |
+| AS-11 ARCHITECTURE.md, README, demo video, submit | Plan and architecture | M7 | in progress |
+| AS-12 Fix version lineage + cap chunks per document | Dates, versions and change releases | — | done in code (DB links after the next rebuild) |
+| AS-13 query_cases tool | Tools for deadlines and data | M3b | to do |
+| AS-14 Document graph: overrides / retires / references links | Conflicts and refusals | M6 | to do |
+
 ## Baseline eval (Haiku, no tuning)
 
 Correct = cites at least one version from the answer key, or refuses when the key has no citations. This is a proxy for the real grading.
