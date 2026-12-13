@@ -5,9 +5,11 @@ import pytest
 
 from policypilot.change_feed.change_feed import (
     compare_header_event,
+    log_entry,
     look_up_db,
     make_file_record_from_event,
     read_event_jsonl,
+    save_log,
     write_delete_event,
     write_retire_event,
     write_upsert_event,
@@ -204,27 +206,40 @@ def _header(**fields) -> NormalizedRecord:
 
 
 EVENT_FIELDS = {"doc_id": "OB-2026-21", "version": 1, "title": "Ops Bulletin"}
+EVENT = EVENT_FIELDS | {"event_id": "evt_x", "target_path": "sharepoint/x.docx"}
 
 
-def test_compare_same_values_does_not_skip(capsys):
-    assert compare_header_event(_header(**EVENT_FIELDS), EVENT_FIELDS) is False
-    assert capsys.readouterr().out == ""
+def _reasons(entries) -> list[tuple[str, str]]:
+    return [(e.field, e.reason) for e in entries]
 
 
-def test_compare_missing_in_header_does_not_skip(capsys):
+def test_compare_same_values_logs_nothing():
+    entries = []
+    assert compare_header_event(_header(**EVENT_FIELDS), EVENT, entries) is False
+    assert entries == []
+
+
+def test_compare_missing_in_header_is_logged_not_skipped():
+    entries = []
     header = _header(doc_id="OB-2026-21", title="Ops Bulletin")  # no version
-    assert compare_header_event(header, EVENT_FIELDS) is False
-    assert "version" in capsys.readouterr().out
+    assert compare_header_event(header, EVENT, entries) is False
+    assert _reasons(entries) == [("version", "missing in header")]
+    assert (entries[0].chosen, entries[0].event_id) == ("1", "evt_x")
 
 
-def test_compare_different_values_does_not_skip(capsys):
+def test_compare_different_values_logs_change_feed_wins():
+    entries = []
     header = _header(**(EVENT_FIELDS | {"title": "Other title"}))
-    assert compare_header_event(header, EVENT_FIELDS) is False
-    assert "Other title" in capsys.readouterr().out
+    assert compare_header_event(header, EVENT, entries) is False
+    assert _reasons(entries) == [("title", "change_feed wins")]
+    assert (entries[0].header_value, entries[0].chosen) == (
+        "Other title",
+        "Ops Bulletin",
+    )
 
 
 def test_compare_missing_in_both_skips():
-    event = EVENT_FIELDS | {"version": None}
+    event = EVENT | {"version": None}
     assert compare_header_event(_header(doc_id="OB-2026-21", title="t"), event) is True
 
 
@@ -377,7 +392,7 @@ def test_delete_unknown_path_changes_nothing(conn, events):
     )
 
 
-def test_upsert_same_version_with_a_changed_file_needs_review(conn, events, capsys):
+def test_upsert_same_version_with_a_changed_file_needs_review(conn, events):
     event = _event(events, R1, "evt_r1_001")
     write_upsert_event(conn, R1, event)
     v3 = _version(conn, "CPS-SOP-211", 3)["version_id"]
@@ -385,9 +400,11 @@ def test_upsert_same_version_with_a_changed_file_needs_review(conn, events, caps
     conn.execute(
         "UPDATE physical_file SET sha256 = 'edited' WHERE version_id = ?", (v3,)
     )
-    capsys.readouterr()
-    write_upsert_event(conn, R1, event)
-    assert "sha mismatch" in capsys.readouterr().out
+    entries = write_upsert_event(conn, R1, event)
+    assert _reasons(entries)[-1] == (
+        "sha256",
+        "needs review: same version, different file",
+    )
     assert (
         _count(conn, "SELECT COUNT(*) FROM versions WHERE doc_id = 'CPS-SOP-211'") == 2
     )
@@ -415,7 +432,7 @@ def test_retire_unparseable_date_changes_nothing(conn, events):
     assert _version(conn, "WI-031", 1)["valid_to"] is None
 
 
-def test_upsert_same_version_without_a_file_row_needs_review(conn, events, capsys):
+def test_upsert_same_version_without_a_file_row_needs_review(conn, events):
     event = _event(events, R1, "evt_r1_001")
     write_upsert_event(conn, R1, event)
     v3 = _version(conn, "CPS-SOP-211", 3)["version_id"]
@@ -423,16 +440,101 @@ def test_upsert_same_version_without_a_file_row_needs_review(conn, events, capsy
         "UPDATE versions SET content_file_id = NULL WHERE version_id = ?", (v3,)
     )
     conn.execute("DELETE FROM physical_file WHERE version_id = ?", (v3,))
-    capsys.readouterr()
-    write_upsert_event(conn, R1, event)
-    out = capsys.readouterr().out
-    assert "needs review" in out
-    assert "already present" not in out
+    entries = write_upsert_event(conn, R1, event)
+    assert _reasons(entries)[-1] == ("file", "needs review: version has no file row")
 
 
-def test_upsert_same_version_same_file_is_already_applied(conn, events, capsys):
+def test_upsert_same_version_same_file_is_already_applied(conn, events):
     event = _event(events, R1, "evt_r1_001")
     write_upsert_event(conn, R1, event)
-    capsys.readouterr()
-    write_upsert_event(conn, R1, event)
-    assert "already present" in capsys.readouterr().out
+    entries = write_upsert_event(conn, R1, event)
+    assert _reasons(entries) == [("version", "skipped: already applied")]
+
+
+# --- logging: entries and save_log ---
+
+
+def test_upsert_new_version_logs_replace_apply_and_close(conn, events):
+    entries = write_upsert_event(conn, R1, _event(events, R1, "evt_r1_001"))
+    assert [r for _, r in _reasons(entries)] == [
+        "replaced: old file kept for history",
+        "applied: new version",
+        "superseded: old version closed",
+    ]
+    assert {e.event_id for e in entries} == {"evt_r1_001"}
+    assert {str(e.path) for e in entries} == {SOP_PATH}
+
+
+def test_skipped_events_still_log_a_reason(conn, events):
+    bad_sha = dict(_event(events, R1, "evt_r1_002"), sha256="bad")
+    assert _reasons(write_upsert_event(conn, R1, bad_sha)) == [
+        ("sha256", "skipped: sha mismatch with event")
+    ]
+    unknown = dict(_event(events, R2, "evt_r2_091"), target_path="shared-drive/x.docx")
+    assert _reasons(write_delete_event(conn, unknown)) == [
+        ("file", "skipped: nothing to delete")
+    ]
+
+
+def test_retire_logs_old_and_new_valid_to(conn, events):
+    conn.execute(
+        "UPDATE versions SET valid_to = '2027-01-15' WHERE version_id = 'v-wi1'"
+    )
+    (entry,) = write_retire_event(conn, _event(events, R2, "evt_r2_090"))
+    assert (entry.reason, entry.header_value, entry.chosen) == (
+        "retired",
+        "2027-01-15",
+        "2026-11-27",
+    )
+
+
+def test_delete_logs_how_many_chunks_were_dropped(conn, events):
+    conn.execute(
+        "INSERT INTO chunks (version_id, seq, heading, text) VALUES ('v-sop2', 0, 'h', 't')"
+    )
+    event = dict(_event(events, R2, "evt_r2_091"), target_path=SOP_PATH)
+    (entry,) = write_delete_event(conn, event)
+    assert entry.reason == "deleted: file kept as metadata, 1 chunks dropped"
+
+
+def test_save_log_writes_one_run_and_every_entry(conn, events):
+    entries = write_upsert_event(conn, R1, _event(events, R1, "evt_r1_001"))
+    entries += write_retire_event(conn, _event(events, R2, "evt_r2_090"))
+    run_id = save_log(conn, entries)
+    assert (
+        conn.execute("SELECT kind FROM runs WHERE run_id = ?", (run_id,)).fetchone()[0]
+        == "change_feed"
+    )
+    rows = conn.execute(
+        "SELECT step, event_id, reason FROM recon_log WHERE run_id = ? ORDER BY log_id",
+        (run_id,),
+    ).fetchall()
+    assert len(rows) == len(entries)
+    assert {r["step"] for r in rows} == {"change_feed"}
+    assert [r["event_id"] for r in rows][-1] == "evt_r2_090"
+
+
+def test_missing_release_file_logs_one_row_and_writes_nothing(conn, events):
+    event = dict(_event(events, R1, "evt_r1_002"), file="files/not-there.docx")
+    entries = write_upsert_event(conn, R1, event)
+    assert _reasons(entries) == [("file", "skipped: file missing from release")]
+    assert entries[0].chosen.endswith("not-there.docx")
+    assert (
+        _count(conn, "SELECT COUNT(*) FROM document WHERE doc_id = 'OB-2026-21'") == 0
+    )
+
+
+def test_unknown_path_logs_one_row(conn, events):
+    event = dict(_event(events, R1, "evt_r1_002"), target_path="teams/x/new.docx")
+    entries = write_upsert_event(conn, R1, event)
+    assert _reasons(entries) == [("file", "skipped: unknown path, quarantined")]
+    assert entries[0].chosen == "teams/x/new.docx"
+
+
+def test_log_entry_works_without_target_path_or_event_id():
+    entry = log_entry({"action": "RENAME"}, "action", "skipped: unknown action")
+    assert (entry.field, entry.reason, entry.event_id) == (
+        "action",
+        "skipped: unknown action",
+        None,
+    )

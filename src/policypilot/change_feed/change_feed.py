@@ -1,13 +1,14 @@
 import hashlib
 import json
 import sqlite3
+from datetime import date
 from pathlib import Path
 from uuid import uuid4
 
 from policypilot.ingest.header import attach_headers
 from policypilot.ingest.normalize import normalize, parse_date
 from policypilot.ingest.walk import classify
-from policypilot.model import FileRecord, NormalizedRecord, VersionRecord
+from policypilot.model import FileRecord, NormalizedRecord, ReconEntry, VersionRecord
 from policypilot.store.load import (
     document_load,
     load_chunks,
@@ -73,18 +74,40 @@ def look_up_db(
 
 
 def make_file_record_from_event(
-    release_dir: str, change_event: dict
+    release_dir: str, change_event: dict, entries: list[ReconEntry] | None = None
 ) -> FileRecord | None:
     """Build the FileRecord for an event's new file, with its header read.
 
     root is the release's files/ folder and path is the event's target_path, so
     root / path is the new file while the DB stores target_path. Returns None
-    when target_path is under an unknown folder (rule 7: quarantine).
+    when target_path is under an unknown folder (rule 7: quarantine) or the release file is missing.
     """
+    if entries is None:
+        entries: list[ReconEntry] = []
     file_path = Path(f"{CHANGES_DIR}/{release_dir}/{change_event['file']}")
+    if not file_path.exists():
+        entries.append(
+            log_entry(
+                change_event,
+                "file",
+                "skipped: file missing from release",
+                None,
+                f"skipped: {CHANGES_DIR}/{release_dir}/{change_event['file']}",
+            )
+        )
+        return None
     hash256 = hashlib.sha256(file_path.read_bytes()).hexdigest()
     classified = classify(Path(change_event["target_path"]))
     if classified is None:
+        entries.append(
+            log_entry(
+                change_event,
+                "file",
+                "skipped: unknown path, quarantined",
+                None,
+                f"{change_event['target_path']}",
+            )
+        )
         return None
     source_name, official = classified
     newfile = FileRecord(
@@ -98,37 +121,68 @@ def make_file_record_from_event(
     return newfile
 
 
+def log_entry(
+    change_event: dict,
+    field: str,
+    reason: str,
+    header_value: object = None,
+    chosen: object = None,
+) -> ReconEntry:
+    """One recon_log row for a change event (registry_value is unused in M5)."""
+    return ReconEntry(
+        path=Path(change_event.get("target_path", "")),
+        field=field,
+        header_value=None if header_value is None else str(header_value),
+        registry_value=None,
+        chosen=None if chosen is None else str(chosen),
+        reason=reason,
+        event_id=change_event.get("event_id"),
+    )
+
+
 def compare_header_event(
-    normalize_record: NormalizedRecord, change_event: dict
+    normalize_record: NormalizedRecord,
+    change_event: dict,
+    entries: list[ReconEntry] | None = None,
 ) -> bool:
     """Compare the file header with the event for version, doc_id and title.
 
     The event's value is always the one used (rule 1); differences and fields
-    missing from the header are only reported. Returns True (skip the event)
+    missing from the header are added to entries. Returns True (skip the event)
     when a field is missing from both the header and the event.
     """
+    if entries is None:
+        entries = []
     any_none_field = False
     for field in NONE_FIELD_CHECK:
         attr = getattr(normalize_record, field)
         if attr is None and change_event[field] is None:
-            print(
-                f"{field} in normalized version is none {change_event[field]} is also none. Returning from UPSERT function. tmp will replace with log"
+            entries.append(
+                log_entry(
+                    change_event, field, "needs review: missing in header and event"
+                )
             )
             any_none_field = True
             return any_none_field
         elif attr is None:
-            print(
-                f"{field} in normalized version is none {change_event[field]} will be used. tmp will replace with log"
+            entries.append(
+                log_entry(
+                    change_event, field, "missing in header", None, change_event[field]
+                )
             )
         elif attr != change_event[field]:
-            print(
-                f"After Normalize finding diff in {field} {attr} != {change_event[field]}. tmp will replace with log"
+            entries.append(
+                log_entry(
+                    change_event, field, "change_feed wins", attr, change_event[field]
+                )
             )
 
     return any_none_field
 
 
-def write_upsert_event(conn: sqlite3.Connection, release_dir: str, change_event: dict):
+def write_upsert_event(
+    conn: sqlite3.Connection, release_dir: str, change_event: dict
+) -> list[ReconEntry]:
     """Apply one UPSERT: add the new version, its file and its chunks.
 
     Skipped (nothing written) for an unknown path, a sha mismatch, a field
@@ -138,40 +192,62 @@ def write_upsert_event(conn: sqlite3.Connection, release_dir: str, change_event:
     header's date. New doc_id -> document row first. Existing doc_id -> the
     live file at target_path gets deleted_on (option B), and the superseded
     version is closed (valid_to) and linked (supersedes_version_id).
-    The caller commits.
+    Returns the recon_log entries for this event. The caller commits.
     """
+    entries: list[ReconEntry] = []
     feed_doc_id = change_event["doc_id"]
     matched_entry_in_document, matched_in_version, old_matched_in_version = look_up_db(
         conn, change_event
     )
     new_file_record: FileRecord | None = make_file_record_from_event(
-        release_dir, change_event
+        release_dir, change_event, entries
     )
     if new_file_record is None:
-        print(f"Unknown path {change_event['target_path']}. tmp will replace with log")
-        return
+        return entries
     if new_file_record.sha256 != change_event["sha256"]:
-        print(
-            f"sha mismatch {new_file_record.sha256}!= {change_event['sha256']}. tmp will replace with log"
+        entries.append(
+            log_entry(
+                change_event,
+                "sha256",
+                "skipped: sha mismatch with event",
+                new_file_record.sha256,
+                change_event["sha256"],
+            )
         )
-        return
+        return entries
     event_parsed_date = parse_date(change_event["effective_from"])
     normalize_record: NormalizedRecord = normalize(new_file_record)
-    if compare_header_event(normalize_record, change_event):
-        return
+    if compare_header_event(normalize_record, change_event, entries):
+        return entries
     if event_parsed_date is None:
         if normalize_record.valid_from is None:
-            print(
-                "Need to review why valid_from is not present in event and records. tmp will replace with log"
+            entries.append(
+                log_entry(
+                    change_event,
+                    "valid_from",
+                    "needs review: no date in event or header",
+                )
             )
-            return
+            return entries
         event_parsed_date = normalize_record.valid_from
-        print(
-            f" {change_event['effective_from']} did not  parse correctly falling back to  {normalize_record.valid_from}. tmp will replace with log"
+        entries.append(
+            log_entry(
+                change_event,
+                "valid_from",
+                "event date unparseable, header used",
+                normalize_record.valid_from,
+                normalize_record.valid_from,
+            )
         )
     elif normalize_record.valid_from != event_parsed_date:
-        print(
-            f"After Normalize finding diff in valid_from {normalize_record.valid_from} != {event_parsed_date}. tmp will replace with log"
+        entries.append(
+            log_entry(
+                change_event,
+                "valid_from",
+                "change_feed wins",
+                normalize_record.valid_from,
+                event_parsed_date,
+            )
         )
     new_version = VersionRecord(
         doc_id=feed_doc_id,
@@ -194,6 +270,14 @@ def write_upsert_event(conn: sqlite3.Connection, release_dir: str, change_event:
         versions_load(conn, [new_version], version_ids, file_ids)
         update_version_in_physical(conn, [new_version], version_ids, file_ids)
         load_chunks(conn, [new_version], version_ids)
+        entries.append(
+            log_entry(
+                change_event,
+                "version",
+                "applied: new document",
+                chosen=f"{feed_doc_id} v{new_version.version} from {event_parsed_date}",
+            )
+        )
     else:
         if matched_in_version:
             match_for_sha_value = conn.execute(
@@ -201,17 +285,27 @@ def write_upsert_event(conn: sqlite3.Connection, release_dir: str, change_event:
                 (matched_in_version["version_id"],),
             ).fetchone()
             if match_for_sha_value is None:
-                print(
-                    "SHA value not fond in DB. This needs review. tmp will replace with log"
+                entries.append(
+                    log_entry(
+                        change_event, "file", "needs review: version has no file row"
+                    )
                 )
-                return
+                return entries
             if match_for_sha_value["sha256"] != change_event["sha256"]:
-                print(
-                    f"sha mismatch in DB data {match_for_sha_value['sha256']}!= {change_event['sha256']}. This needs review. tmp will replace with log"
+                entries.append(
+                    log_entry(
+                        change_event,
+                        "sha256",
+                        "needs review: same version, different file",
+                        match_for_sha_value["sha256"],
+                        change_event["sha256"],
+                    )
                 )
-                return
-            print("Data already present . tmp will replace with log")
-            return
+                return entries
+            entries.append(
+                log_entry(change_event, "version", "skipped: already applied")
+            )
+            return entries
         match_target_path = conn.execute(
             "SELECT * FROM physical_file where file_path = ? AND deleted_on IS NULL",
             (str(new_file_record.path),),
@@ -224,10 +318,26 @@ def write_upsert_event(conn: sqlite3.Connection, release_dir: str, change_event:
                     str(new_file_record.path),
                 ),
             )
+            entries.append(
+                log_entry(
+                    change_event,
+                    "deleted_on",
+                    "replaced: old file kept for history",
+                    chosen=event_parsed_date.isoformat(),
+                )
+            )
         physical_file_load(conn, [new_file_record], file_ids)
         versions_load(conn, [new_version], version_ids, file_ids)
         update_version_in_physical(conn, [new_version], version_ids, file_ids)
         load_chunks(conn, [new_version], version_ids)
+        entries.append(
+            log_entry(
+                change_event,
+                "version",
+                "applied: new version",
+                chosen=f"{feed_doc_id} v{new_version.version} from {event_parsed_date}",
+            )
+        )
         if old_matched_in_version is not None:
             conn.execute(
                 "UPDATE versions SET valid_to = ? WHERE version_id = ?",
@@ -240,31 +350,44 @@ def write_upsert_event(conn: sqlite3.Connection, release_dir: str, change_event:
                     version_ids[(new_version.doc_id, new_version.version)],
                 ),
             )
+            entries.append(
+                log_entry(
+                    change_event,
+                    "valid_to",
+                    "superseded: old version closed",
+                    old_matched_in_version["valid_to"],
+                    f"v{old_matched_in_version['version']} to {event_parsed_date}",
+                )
+            )
+    return entries
 
 
-def write_retire_event(conn: sqlite3.Connection, change_event: dict):
+def write_retire_event(
+    conn: sqlite3.Connection, change_event: dict
+) -> list[ReconEntry]:
     """Apply one RETIRE: valid_to of the event's version = effective_from.
 
     Chunks and files are kept for history; the as-of filter hides the version
     from that date. Overwrites an existing valid_to (the feed wins). Skipped
     when the version is unknown or effective_from is not after its valid_from.
+    Returns the recon_log entries for this event.
     """
+    entries: list[ReconEntry] = []
     _, matched_in_version, _ = look_up_db(conn, change_event)
     event_parsed_date = parse_date(change_event["effective_from"])
     if event_parsed_date is None:
-        print(
-            "Need to review why valid_from is not present in event and records in Retire event. tmp will replace with log"
+        entries.append(
+            log_entry(
+                change_event,
+                "valid_to",
+                "needs review: event date unparseable",
+                chosen=change_event["effective_from"],
+            )
         )
-        return
+        return entries
     if matched_in_version is None:
-        print(
-            f"Nothing to retire in {change_event['target_path']}. tmp will replace with log"
-        )
-        return
-    if matched_in_version["valid_to"] is not None:
-        print(
-            f"Logging the exiting valid to date {matched_in_version['valid_to']} that will be updated with {event_parsed_date.isoformat()}. tmp will replace with log"
-        )
+        entries.append(log_entry(change_event, "version", "skipped: nothing to retire"))
+        return entries
     if (
         matched_in_version["valid_from"] is not None
         and matched_in_version["valid_from"] < event_parsed_date.isoformat()
@@ -273,29 +396,54 @@ def write_retire_event(conn: sqlite3.Connection, change_event: dict):
             "UPDATE versions SET valid_to = ? WHERE version_id = ?",
             (event_parsed_date.isoformat(), matched_in_version["version_id"]),
         )
-    else:
-        print(
-            f"need review as {matched_in_version['valid_from']} in Null or later the new effective date"
+        entries.append(
+            log_entry(
+                change_event,
+                "valid_to",
+                "retired",
+                matched_in_version["valid_to"],
+                event_parsed_date.isoformat(),
+            )
         )
+    else:
+        entries.append(
+            log_entry(
+                change_event,
+                "valid_to",
+                "needs review: retire date not after valid_from",
+                matched_in_version["valid_from"],
+                event_parsed_date.isoformat(),
+            )
+        )
+    return entries
 
 
-def write_delete_event(conn: sqlite3.Connection, change_event: dict):
+def write_delete_event(
+    conn: sqlite3.Connection, change_event: dict
+) -> list[ReconEntry]:
     """Apply one DELETE: the live file at target_path gets deleted_on.
 
     Matched by path (the event has no doc_id); the row is kept for history
     and the chunks of its version are dropped (rule 5: metadata only).
     Files already replaced (deleted_on set) are left alone.
+    Returns the recon_log entries for this event.
     """
+    entries: list[ReconEntry] = []
     match_target_path = conn.execute(
         "SELECT * FROM physical_file where file_path = ? AND deleted_on IS NULL",
         (str(change_event["target_path"]),),
     ).fetchone()
     event_parsed_date = parse_date(change_event["effective_from"])
     if event_parsed_date is None:
-        print(
-            "Need to review why valid_from is not present in event and records in Delete event. tmp will replace with log"
+        entries.append(
+            log_entry(
+                change_event,
+                "deleted_on",
+                "needs review: event date unparseable",
+                chosen=change_event["effective_from"],
+            )
         )
-        return
+        return entries
     if match_target_path:
         conn.execute(
             "UPDATE physical_file set deleted_on = ? where file_path = ? AND deleted_on IS NULL",
@@ -304,15 +452,50 @@ def write_delete_event(conn: sqlite3.Connection, change_event: dict):
                 str(change_event["target_path"]),
             ),
         )
+        dropped = 0
         if match_target_path["version_id"] is not None:
-            conn.execute(
+            dropped = conn.execute(
                 "DELETE FROM chunks WHERE version_id = ?",
                 (match_target_path["version_id"],),
+            ).rowcount
+        entries.append(
+            log_entry(
+                change_event,
+                "deleted_on",
+                f"deleted: file kept as metadata, {dropped} chunks dropped",
+                chosen=event_parsed_date.isoformat(),
             )
-    else:
-        print(
-            f"Nothing to delete in {change_event['target_path']}. tmp will replace with log"
         )
+    else:
+        entries.append(log_entry(change_event, "file", "skipped: nothing to delete"))
+    return entries
+
+
+def save_log(conn: sqlite3.Connection, entries: list[ReconEntry]) -> int:
+    """Insert one change_feed run and all its recon_log rows; return the run_id."""
+    run_id = conn.execute(
+        "INSERT INTO runs (started_at, kind) VALUES (?, ?)",
+        (date.today().isoformat(), "change_feed"),
+    ).lastrowid
+    conn.executemany(
+        "INSERT INTO recon_log (run_id, step, path, field, header_value,"
+        " registry_value, chosen, reason, event_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        [
+            (
+                run_id,
+                "change_feed",
+                str(e.path),
+                e.field,
+                e.header_value,
+                e.registry_value,
+                e.chosen,
+                e.reason,
+                e.event_id,
+            )
+            for e in entries
+        ],
+    )
+    return run_id
 
 
 if __name__ == "__main__":
@@ -320,13 +503,26 @@ if __name__ == "__main__":
     print([len(events) for events in events_by_release.values()])
     conn = sqlite3.connect(TMP_DB_PATH)
     conn.row_factory = sqlite3.Row
+    all_entries: list[ReconEntry] = []
     for release, events in events_by_release.items():
         for event in events:
             if event.get("action") == "UPSERT":
-                write_upsert_event(conn, release, event)
+                all_entries.extend(write_upsert_event(conn, release, event))
             elif event.get("action") == "RETIRE":
-                write_retire_event(conn, event)
+                all_entries.extend(write_retire_event(conn, event))
             elif event.get("action") == "DELETE":
-                write_delete_event(conn, event)
+                all_entries.extend(write_delete_event(conn, event))
+            else:
+                all_entries.append(
+                    log_entry(
+                        event,
+                        "action",
+                        "skipped: unknown action",
+                    )
+                )
+    run_id = save_log(conn, all_entries)
     conn.commit()
     conn.close()
+    print(f"run {run_id}: {len(all_entries)} log rows")
+    for e in all_entries:
+        print(e.event_id, e.field, e.reason, e.chosen or "")

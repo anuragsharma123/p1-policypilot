@@ -49,7 +49,8 @@ PRAGMA foreign_keys = ON;
       registry_value  TEXT,                   -- value found in the registry
       chosen          TEXT,                   -- value picked from either header or registry  or a default
       reason          TEXT,                   -- why that value was chosen
-      logged_at       TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+      logged_at       TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      event_id        TEXT                    -- change event that produced this row; NULL for baseline
   );
 
   CREATE TABLE IF NOT EXISTS runs(

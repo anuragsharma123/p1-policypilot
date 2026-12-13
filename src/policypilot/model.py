@@ -38,6 +38,7 @@ class ReconEntry:
     registry_value: str | None
     chosen: str | None
     reason: str
+    event_id: str | None = None
 
 
 @dataclass

@@ -258,6 +258,7 @@ Storing Reconcile log in DB
     registry_value         -- details from  registry
     chosen                 -- selected one (header or registry or default)
     reason                 -- why chosen
+    event_id               -- which change event produced this row; NULL for baseline      
  )
 
 Track run through source_system and change_feed to update the tables
