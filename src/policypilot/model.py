@@ -1,3 +1,7 @@
+"""Dataclasses passed between the pipeline steps: files, normalized records,
+versions, recon log entries, body blocks, chunks and search hits.
+"""
+
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path

@@ -1,3 +1,8 @@
+"""HTML (wiki page) reader: header from the 'Key: value' lines in the content
+div (doc_id from the title line if missing), and the body as headings,
+paragraphs and list items.
+"""
+
 import re
 from pathlib import Path
 

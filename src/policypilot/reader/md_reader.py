@@ -1,3 +1,7 @@
+"""Markdown reader: header from the YAML front matter and the body as headings,
+paragraphs and list items.
+"""
+
 import re
 from pathlib import Path
 

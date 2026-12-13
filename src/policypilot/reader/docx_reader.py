@@ -1,3 +1,7 @@
+"""Word (.docx) reader: header from the metadata table or key lines, and the
+body as headings, paragraphs, list items and table rows.
+"""
+
 import re
 from pathlib import Path
 

@@ -1,3 +1,7 @@
+"""Read each file's header (Document ID, Version, Effective date, ...) with the
+reader for its extension and attach it to the FileRecord.
+"""
+
 from policypilot.model import FileRecord
 from policypilot.reader import (
     docx_reader,

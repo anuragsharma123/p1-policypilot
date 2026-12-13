@@ -1,3 +1,8 @@
+"""Turn normalized records into versions: doc type from the doc_id prefix,
+regulation numbering, grouping files per (doc_id, version), valid_to from the
+next version, and supersedes links for renamed documents (DOP -> CPS-SOP).
+"""
+
 from dataclasses import replace
 from itertools import pairwise
 

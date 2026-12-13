@@ -1,3 +1,5 @@
+"""Create (or open) the SQLite DB from schema.sql."""
+
 import sqlite3
 from pathlib import Path
 

@@ -1,3 +1,7 @@
+"""Normalize raw header values: dates, version numbers, doc_ids and the
+effective date picked by label priority (Design_Notes rule 2).
+"""
+
 import re
 from datetime import date, datetime
 from email.utils import parsedate_to_datetime

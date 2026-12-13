@@ -1,3 +1,7 @@
+"""Walk a data root: one FileRecord per file with its sha256, source system and
+official flag from the path; unknown folders are quarantined (rule 7).
+"""
+
 import hashlib
 from pathlib import Path
 

@@ -1,3 +1,7 @@
+"""Email (.eml) reader: header from the mail fields (Date, From, To, Subject)
+with the EML-nnn id from the file name, and the body text.
+"""
+
 import re
 from email import policy
 from email.parser import BytesParser

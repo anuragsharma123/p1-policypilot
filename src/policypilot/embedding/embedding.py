@@ -1,3 +1,7 @@
+"""Embeddings with fastembed snowflake-arctic-embed-s (384 dims): chunk texts
+to BLOBs for storage, and questions to query vectors (with the query prefix).
+"""
+
 import numpy as np
 import numpy.typing as npt
 from fastembed import TextEmbedding

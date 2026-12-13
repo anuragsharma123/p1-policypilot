@@ -1,3 +1,7 @@
+"""Tools the agent can call: search_policies, as-of vector search over the
+chunks of the versions in force on the question's date.
+"""
+
 import sqlite3
 
 from langchain.tools import ToolRuntime, tool

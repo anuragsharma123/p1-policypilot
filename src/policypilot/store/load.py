@@ -1,3 +1,7 @@
+"""Load one baseline run into SQLite: documents, files, versions, links,
+chunks with embeddings, the run row and its recon log. Also reused by M5.
+"""
+
 from datetime import date
 from uuid import uuid4
 

@@ -1,3 +1,7 @@
+"""Structured output of the agent: a Prediction (answer, citations, reg_refs,
+refused) made of Citations (doc_id, version, word-for-word quote).
+"""
+
 from pydantic import BaseModel, Field
 
 

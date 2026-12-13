@@ -1,3 +1,5 @@
+"""Per-question context passed to the agent and its tools (the as-of date)."""
+
 from dataclasses import dataclass
 
 

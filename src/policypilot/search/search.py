@@ -1,3 +1,7 @@
+"""As-of search: keep only chunks of versions in force on the date
+(valid_from <= as_of < valid_to), then rank them by vector similarity.
+"""
+
 import numpy as np
 
 from policypilot.embedding.embedding import embed_query

@@ -1,3 +1,7 @@
+"""Reconcile each file with its registry row: header wins, registry fills gaps,
+defaults and disagreements are logged (Design_Notes rule 1).
+"""
+
 import csv
 from dataclasses import replace
 from pathlib import Path

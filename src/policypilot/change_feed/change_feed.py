@@ -1,3 +1,11 @@
+"""M5 change feed: apply the release events in changes/ to the DB.
+
+UPSERT adds a version (file, chunks, closes the superseded version), RETIRE
+closes a version, DELETE marks a file deleted. Every decision becomes a
+recon_log row (step = change_feed) and a line in submission/changes_applied.md.
+Rules: Design_Notes 1, 5 and 7.
+"""
+
 import hashlib
 import json
 import sqlite3

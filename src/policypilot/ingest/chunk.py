@@ -1,3 +1,7 @@
+"""Chunking: join Blocks into Chunks that close at a heading or about 300
+words, each carrying its full heading path.
+"""
+
 from policypilot.model import Block, Chunk
 
 

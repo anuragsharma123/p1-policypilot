@@ -1,3 +1,7 @@
+"""Read a file's body into Blocks (heading, paragraph, list item, table row),
+with the reader chosen by file extension.
+"""
+
 from policypilot.model import Block, FileRecord
 from policypilot.reader import (
     docx_reader,

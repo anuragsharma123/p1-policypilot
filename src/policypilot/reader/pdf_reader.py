@@ -1,3 +1,7 @@
+"""PDF reader: header from the running header and date lines, and the body
+lines with wrapped lines joined.
+"""
+
 import re
 from collections.abc import Callable
 from pathlib import Path

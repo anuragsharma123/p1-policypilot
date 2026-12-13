@@ -312,3 +312,48 @@ def test_summary_counts(workdir, monkeypatch, capsys):
     assert "pending: 1" in summary
     assert "answer_refused: 2" in summary
     assert "answer_dropped: 1" in summary
+
+
+# --- run_batch with ids / out_path / db_path (per-release eval runs) ---
+
+
+def test_run_batch_with_ids_answers_only_those_in_file_order(workdir, monkeypatch):
+    _use_agent(monkeypatch, FakeAgent(_prediction([GOOD]), _prediction([GOOD])))
+    out = workdir / "submission" / "runs" / "r1.jsonl"
+    run_batch(ids=["Q005", "Q002"], out_path=out)
+    lines = [json.loads(line) for line in out.read_text().splitlines()]
+    assert [line["id"] for line in lines] == ["Q002", "Q005"]
+
+
+def test_run_batch_out_path_leaves_the_submission_file_alone(workdir, monkeypatch):
+    _use_agent(
+        monkeypatch, FakeAgent(_prediction([GOOD]), GraphRecursionError("limit"))
+    )
+    out = workdir / "submission" / "runs" / "r1.jsonl"
+    run_batch(ids=["Q001", "Q002"], out_path=out)
+    assert len(out.read_text().splitlines()) == 2  # the loop refusal goes here too
+    assert not (workdir / "submission" / "predictions.jsonl").exists()
+
+
+def test_run_batch_with_ids_resumes_in_its_own_file(workdir, monkeypatch):
+    out = workdir / "submission" / "runs" / "r1.jsonl"
+    _use_agent(monkeypatch, FakeAgent(_prediction([GOOD])))
+    run_batch(n=1, ids=["Q002", "Q004"], out_path=out)
+    _use_agent(monkeypatch, FakeAgent(_prediction([GOOD])))
+    run_batch(ids=["Q002", "Q004"], out_path=out)
+    ids = [json.loads(line)["id"] for line in out.read_text().splitlines()]
+    assert ids == ["Q002", "Q004"]
+
+
+def test_run_batch_points_the_search_tool_at_db_path(workdir, monkeypatch):
+    from policypilot.agent import tools
+
+    monkeypatch.setattr(tools, "DB_PATH", tools.DB_PATH)  # restored after the test
+    _make_db(workdir / "out" / "eval_r1.db").close()
+    _use_agent(monkeypatch, FakeAgent(_prediction([GOOD])))
+    run_batch(
+        ids=["Q001"],
+        out_path=workdir / "r1.jsonl",
+        db_path=workdir / "out" / "eval_r1.db",
+    )
+    assert tools.DB_PATH == str(workdir / "out" / "eval_r1.db")

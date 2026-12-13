@@ -1,3 +1,7 @@
+"""The M1 baseline ingest in memory: walk -> headers -> normalize -> reconcile
+with the registry -> link versions.
+"""
+
 from pathlib import Path
 
 from policypilot.ingest.header import attach_headers

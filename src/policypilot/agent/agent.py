@@ -1,3 +1,7 @@
+"""The PolicyPilot agent: LangChain create_agent with the search tool, the
+system prompt, the default model and the per-run config (recursion limit).
+"""
+
 from dotenv import load_dotenv
 from langchain.agents import create_agent
 from langchain.agents.structured_output import ToolStrategy
