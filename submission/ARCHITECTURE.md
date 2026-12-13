@@ -1,9 +1,17 @@
+# PolicyPilot Architecture
+
+An agentic RAG with dated, versioned retrieval for a bank's disputes team that answers policy based questions asked. Cites the exact document and word to word quotes  justifying its reason for the answer. It also refuses to answer when the documents don't cover the question (after 2–3 searches). 
+
+### Design Diagram
 ```mermaid
 ---
-title: Policy Pilot
+title: PolicyPilot
 ---
 
 flowchart TB
+    subgraph Entry
+        CLI[/"CLI - Entry Point"/]
+    end    
     subgraph Sources
         Law["Law/Regulations<br/>data/real/regulations/"]        
         Corpus["Corpus<br/>data/corpus/(document files)"]
@@ -12,6 +20,7 @@ flowchart TB
         CaseDB[("Bank DB <br/>data/db/**<br/> customer , case , dispute")]
         Calendar["Calendar<br/>data/real/calendar/ (holidays)"]
     end
+    
     subgraph Ingest["Ingestion Pipeline (M1)"]
         Walk["Walk through files (SHA256)<br/>Corpus , Law , Releases"] 
         Classify["Classify by Path <br/>Rule 7"]
@@ -22,12 +31,17 @@ flowchart TB
     end
 
     subgraph Store
-        KnowledgeDB[("Reconciled Data From M1 and M2 <br/> eg. physical_file, document, versions (M1), chunks and vectors(M2).")]
+        KnowledgeDB[("Reconciled Data From M1 and M2 <br/> eg. physical_file, document, versions (M1), chunks(+vectors) (M2), recon_log and runs")]
     end
 
     subgraph Changes["Change Processing (M5)"]
         ChangeProcessor["Change Processor <br/>Upsert, Retire, Delete"]
     end      
+
+    subgraph Processing
+        Ingest[/"Ingest"/]
+        Ask[/"Ask"/]
+    end
 
     subgraph AgentFlow["Agentic Flow (M3)"]
         Questions["Question + as_of"]
@@ -40,9 +54,14 @@ flowchart TB
     Quarantine[/"quarantine + review"/]
     ReconLog[/"reconciliation log"/]
     ChunkEmbed["Chunks + Vectors (M2)<br/> read body → blocks → chunk at a heading or ~300 words → embed heading path + text"]
+    Output[/changes_applied.md/]
       
 
-
+    CLI --> Ingest
+    CLI --> Ask
+    Ingest --> Walk
+    Ask --> Questions
+    Ingest --> ChangeProcessor
     Corpus --> Walk
     Law --> Walk
     Walk --> Classify
@@ -60,6 +79,8 @@ flowchart TB
     ChangeProcessor --> |upsert files| Walk
     ChangeProcessor --> |events dates| Reconcile
     ChangeProcessor --> |Retire/Delete| KnowledgeDB
+    ChangeProcessor --> |recon_log, event_id| ReconLog
+    ChangeProcessor --> |".md file output"| Output
     Questions --> CreateAgent
     CreateAgent <--> |loop: call tool, get result| Tools   
     Tools       --> |search_policies: in-force chunks| KnowledgeDB
@@ -87,3 +108,143 @@ flowchart TB
 - <b>Link Version</b> -> Update all the right data like each files version , valid_to which would next version valid from , makes the supersede claim to right file. Here supersedes_version_id → DOP-211 v2; DOP-211 v2 valid_to = 2023-06-05.       
 
 DOP-xxx → CPS-SOP-xxx link comes from the CPS-SOP header field Replaces (present on all 37 CPS-SOP files). LinkVersions links to the latest version of the replaced doc_id. 
+
+### Components
+
+- <b>Body + chunks </b> -> One piece of a document's body text, in reading order. Headings, para, list , table row . Chunks are content between two headings or Max 300 words. These are exact text of the documents . One heading can spread across multiple chunks
+
+- <b>Embeddings </b> -> Used Fastembed with snowflake-arctic-embed-s.Each vector is 384 float32 values (1,536 bytes), in input order. Embed chunk texts are prefixed with heading ("heading path + text") for storage, one BLOB each in SQLite
+
+- <b> As-of search </b> -> Return top 5 in-force chunks closest in meaning to the question. Every version in force on as_of. valid_from <= as_of < valid_to, with a NULL valid_to meaning still in force. It filters by date first, then vector search the text.
+
+- <b> Agent </b> -> The PolicyPilot agent that answers with search_policies as its only tool, reads the question's as_of date from QuestionContext, and must return a Prediction; ToolStrategy sends a validation error back to the model so it retries instead of the run failing. The system prompt contains the instructions that agent needs to follow.
+    - an announced change doesn't apply before its effective date
+    - date first, then authority (Law > Policy > Standard > Procedure > WI/JA)
+    - when a question names a document, search once more for later memos and bulletins
+    - refuse after 2–3 searches that find nothing relevant
+    - quote one complete sentence; in a conflict, name the source and the reason
+
+- <b> Quote check </b> -> Component that ensures that every quote is word to word in the Agent answer (Prediction). Failed quotes are dropped; if none are left, the answer becomes a refusal.
+
+- <b> Change feed </b> -> Apply every release in order. Every type of event UPSERT / RETIRE / DELETE is handled. Event wins over header. Logs it as one change_feed run. Each logs notes which event action caused the change. The result is pushed to changes_applied.md. If the release introduces a new file with out version change, its sha256 values differs and its reported in logs. The feed is skipped. If the version changes, the original file's deleted on is marked on as effective date of the action. For a retired file to its valid_to is marked to the effective date. If a file is deleted then its chunk are dropped and its deleted is set to effective_date.
+
+- <b> Eval runner </b> -> Answer up to n questions at a time from question_public.jsonl and append one line each to output file. db_path is used for the quote check and the agent's search tool. An agent loop (GraphRecursionError) is written as a refusal and the batch goes on with next set of n question with a human OK (cost control).
+
+- <b> CLI </b> -> Entry point of the system. Ingestion(policypilot ingest) and Agentic Question answer rounds(policypilot ask) starts from here. 
+
+
+
+### Data Models
+
+Graph DB is still not ready and hence the relationships are the foreign keys show below.
+
+```mermaid
+---
+title: Data model (tables are nodes, foreign keys are edges)
+---
+erDiagram
+    document {
+        TEXT doc_id PK
+        TEXT title
+        TEXT type
+    }
+    versions {
+        TEXT version_id PK
+        TEXT doc_id FK "UK with version"
+        INTEGER version "UK with doc_id"
+        DATE valid_from
+        DATE valid_to
+        TEXT owner
+        TEXT content_file_id FK
+        TEXT supersedes_version_id FK
+    }
+    physical_file {
+        TEXT file_id PK
+        TEXT file_path "UK while deleted_on IS NULL"
+        TEXT sha256
+        DATE deleted_on
+        TEXT source_system
+        BOOLEAN is_official
+        TEXT version_id FK
+    }
+    chunks {
+        INTEGER chunk_id PK
+        TEXT version_id FK "UK with seq"
+        INTEGER seq "UK with version_id"
+        TEXT heading
+        TEXT text
+        BLOB embedding
+    }
+    runs {
+        INTEGER run_id PK
+        DATE started_at
+        TEXT kind
+    }
+    recon_log {
+        INTEGER log_id PK
+        INTEGER run_id FK
+        TEXT step
+        TEXT path
+        TEXT field
+        TEXT header_value
+        TEXT registry_value
+        TEXT chosen
+        TEXT reason
+        TIMESTAMP logged_at
+        TEXT event_id "not a FK"
+    }
+    change_event {
+        TEXT event_id "in changes/release-*/events.jsonl, not a table"
+    }
+
+    document ||--o{ versions : "doc_id"
+    versions |o--o| versions : "supersedes_version_id"
+    versions }o--o| physical_file : "content_file_id"
+    versions |o--o{ physical_file : "version_id"
+    versions ||--o{ chunks : "version_id"
+    runs ||--o{ recon_log : "run_id"
+    change_event |o..o{ recon_log : "event_id"
+```
+
+Reading the lines: `||` exactly one, `|o` zero or one, `o{` zero or more. The dotted line is a reference by value, not a foreign key: `event_id` points to an event in the release files.
+
+| Table | What it holds |
+|---|---|
+| `document` | Logical identity of a document, using the names the bank uses. One row per doc_id, stable across versions and file moves. |
+| `versions` | One row per version of a document, with its validity window (`valid_from`, `valid_to`) so search can check whether it is in force on a question's as_of date. `supersedes_version_id` links a version to the one it replaces, also across renames (DOP-211 → CPS-SOP-211). |
+| `physical_file` | One row per file. One doc_id can have many files; the path decides the source system and whether the file is official. A replaced or deleted file keeps its row with `deleted_on` set, so `file_path` is unique only among live files. |
+| `chunks` | The searchable text of each version, cut at headings or about 300 words, unchanged so quotes can be checked word for word, with a 384-dim embedding. |
+| `runs` | One row per load of the DB: the baseline ingest or a change-feed run. |
+| `recon_log` | Audit trail of every decision made while loading data: header vs registry vs change feed values, defaults, replaced files, skipped events. `event_id` names the change event behind a row. |
+
+Full column definitions: Design_Notes (section "System Architecture") and `src/policypilot/store/schema.sql`.
+
+
+### Versions and dates
+
+Every answer depends on which version was in force on the question's as_of date. The rules are in Design_Notes; this is how the system applies them.
+
+| Topic | How it works | Rule |
+|---|---|---|
+| Where a value comes from | Change feed > file header > registry. When sources disagree, the higher one wins and the difference is written to `recon_log`. A missing version defaults to 1; a missing date is never defaulted. | Design_Notes 1 |
+| Which date | The **effective** date, not the last-modified date. JA-114 v2: the registry's last_modified is 2021-09-27, the file says effective 2021-09-01. | 2 |
+| In force | A version is in force on a date when `valid_from <= as_of < valid_to`. A NULL `valid_to` means still open. A NULL `valid_from` means never in force (IA-2025-02 v1, a scanned report with no date). | 3 |
+| Search | The as-of filter runs **before** the vector search, so a superseded or not-yet-effective version can never be returned or cited. | 3 |
+| Version chain | Each version's `valid_to` is the next version's `valid_from`. `supersedes_version_id` links them, also across renames: DOP-211 v2 [2021-09-01 → 2023-06-05) is replaced by CPS-SOP-211 v1. | 3, 10 |
+| Future versions | A version can be loaded before it starts. CPS-SOP-211 v3 is in the DB from release 01 but is only in force from 2026-12-01; until then v2 answers. | 3 |
+| UPSERT | Adds the new version, file and chunks; closes the version it supersedes (`valid_to` = the event's `effective_from`). The event's values win over the file header. | 1, 5 |
+| Replaced file | When a new file arrives at a path that already has a live file, the old row gets `deleted_on` and is kept for history (option B). | 5 |
+| RETIRE | Sets `valid_to` = `effective_from`. Chunks and files stay; the as-of filter hides the version from that date. WI-031 v1: [2020-05-01 → 2026-11-27). | 5 |
+| DELETE | Sets `deleted_on` on the live file and drops its version's chunks: only the metadata stays. | 5 |
+| Re-applied event | Same version again: skipped if the file's sha256 matches, flagged "needs review" if it differs. A file whose sha256 differs from the event is skipped. | 1, 5 |
+| Announced change | A document in force that **announces** a later change does not change the answer before that later date. The filter cannot see this (the date is in the text), so it is a rule in the agent's prompt. | intro, 18 |
+
+**Worked example: OB-2026-21 across three releases** (from `submission/changes_applied.md`)
+
+| After release | Version | In force | Effect on CPS-SOP-211 |
+|---|---|---|---|
+| 01 (2026-11-25) | v1 | 2026-11-25 → 2026-11-27 | v3 added, in force from 2026-12-01; v2 closed at 2026-12-01 |
+| 02 (2026-11-27) | v2 | 2026-11-27 → 2026-11-28 | — |
+| 03 (2026-11-28) | v3 | 2026-11-28 → open | — |
+
+So Q049 (as of 2026-12-02) cites OB-2026-21 v1, v2 or v3 depending on which releases have been applied, while a question as of 2026-11-23 still gets CPS-SOP-211 v2. See EVAL_REPORT section 2.

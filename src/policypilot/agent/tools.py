@@ -9,8 +9,6 @@ from langchain.tools import ToolRuntime, tool
 from policypilot.agent.state import QuestionContext
 from policypilot.search.search import vector_search
 
-DB_PATH = "out/policypilot.db"
-
 
 @tool
 def search_policies(
@@ -30,7 +28,7 @@ def search_policies(
             or whether it applied later.
     """
     date = as_of or runtime.context.as_of
-    conn = sqlite3.connect(DB_PATH)
+    conn = sqlite3.connect(runtime.context.db_path)
     search_results = vector_search(conn, query, date, k=5)
     conn.close()
     response_text: list[str] = []

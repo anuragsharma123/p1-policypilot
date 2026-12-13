@@ -45,17 +45,15 @@ def ingest(db_path: Path, force: bool, with_changes: bool) -> int:
 
 def ask(question: str, as_of: str, db_path: Path, model: str | None) -> int:
     """Answer one question as of a date; print the checked answer as JSON."""
-    from policypilot.agent import tools
     from policypilot.agent.agent import build_agent
     from policypilot.eval.run import answer_question, check_quotes, to_line
 
     if not db_path.exists():
         print(f"{db_path} not found; run `uv run policypilot ingest` first.")
         return 1
-    tools.DB_PATH = str(db_path)
     agent = build_agent(model) if model else build_agent()
     q = {"id": "cli", "question": question, "as_of": as_of}
-    prediction = answer_question(agent, q)
+    prediction = answer_question(agent, q, str(db_path))
     conn = sqlite3.connect(db_path)
     checked, dropped = check_quotes(conn, prediction)
     conn.close()

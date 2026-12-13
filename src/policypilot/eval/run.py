@@ -12,7 +12,6 @@ from pathlib import Path
 
 from langgraph.errors import GraphRecursionError
 
-from policypilot.agent import tools
 from policypilot.agent.agent import build_agent, run_config
 from policypilot.agent.schemas import Citation, Prediction
 from policypilot.agent.state import QuestionContext
@@ -72,14 +71,14 @@ def to_line(q: dict, prediction: Prediction) -> dict:
     return json_data
 
 
-def answer_question(agent, q: dict) -> Prediction:
+def answer_question(agent, q: dict, db_path: Path = REAL_DB) -> Prediction:
     """Ask the agent one question with its as_of date; return its Prediction.
 
     Only the question text and as_of are sent, never the answer key.
     """
     result = agent.invoke(
         {"messages": [{"role": "user", "content": q["question"]}]},
-        context=QuestionContext(as_of=q["as_of"]),
+        context=QuestionContext(as_of=q["as_of"], db_path=db_path),
         config=run_config(),
     )
     return result["structured_response"]
@@ -124,7 +123,6 @@ def run_batch(
     refused_cnt = 0
     dropped_cnt = 0
     answered_questions = set()
-    tools.DB_PATH = str(db_path)
     if out_path.exists():
         answered_questions = {p["id"] for p in read_jsonl(out_path)}
     if ids is not None:
@@ -136,7 +134,7 @@ def run_batch(
     conn = sqlite3.connect(db_path)
     for row in question_queue:
         try:
-            llm_result = answer_question(agent, row)
+            llm_result = answer_question(agent, row, str(db_path))
             matching_cite, dropped = check_quotes(conn, llm_result)
             final_line = to_line(row, matching_cite)
             write_jsonl(json.dumps(final_line) + "\n", out_path)

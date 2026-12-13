@@ -195,9 +195,11 @@ class FakeAgent:
     def __init__(self, *results):
         self.results = list(results)
         self.questions = []
+        self.contexts = []
 
     def invoke(self, messages, context, config):
         self.questions.append(messages["messages"][0]["content"])
+        self.contexts.append(context)
         result = self.results.pop(0)
         if isinstance(result, Exception):
             raise result
@@ -345,15 +347,21 @@ def test_run_batch_with_ids_resumes_in_its_own_file(workdir, monkeypatch):
     assert ids == ["Q002", "Q004"]
 
 
-def test_run_batch_points_the_search_tool_at_db_path(workdir, monkeypatch):
-    from policypilot.agent import tools
-
-    monkeypatch.setattr(tools, "DB_PATH", tools.DB_PATH)  # restored after the test
+def test_run_batch_passes_db_path_to_the_agent_context(workdir, monkeypatch):
     _make_db(workdir / "out" / "eval_r1.db").close()
-    _use_agent(monkeypatch, FakeAgent(_prediction([GOOD])))
+    agent = FakeAgent(_prediction([GOOD]))
+    _use_agent(monkeypatch, agent)
     run_batch(
         ids=["Q001"],
         out_path=workdir / "r1.jsonl",
         db_path=workdir / "out" / "eval_r1.db",
     )
-    assert tools.DB_PATH == str(workdir / "out" / "eval_r1.db")
+    assert [c.db_path for c in agent.contexts] == [str(workdir / "out" / "eval_r1.db")]
+    assert agent.contexts[0].as_of == "2021-06-01"
+
+
+def test_run_batch_default_db_is_the_real_db(workdir, monkeypatch):
+    agent = FakeAgent(_prediction([GOOD]))
+    _use_agent(monkeypatch, agent)
+    run_batch(n=1)
+    assert agent.contexts[0].db_path == "out/policypilot.db"
