@@ -45,7 +45,7 @@ flowchart TB
     subgraph AgentFlow["Agentic Flow (M3)"]
         Questions["Question + as_of"]
         CreateAgent["create_agent, Haiku/Sonnet"]
-        Tools["search_policies<br>get_case<br>count_days / add_days<br>query_cases (deferred)"]
+        Tools["search_policies<br>get_case<br>count_days / add_days<br>related_documents<br>query_cases (deferred)"]
         QuoteCheck("Prediction → quote check vs cited version")
         Predictions[/predictions.jsonl/]
     end
@@ -116,11 +116,11 @@ DOP-xxx → CPS-SOP-xxx link comes from the CPS-SOP header field Replaces (prese
 
 - <b> As-of search </b> -> Return top 5 in-force chunks closest in meaning to the question. Every version in force on as_of. valid_from <= as_of < valid_to, with a NULL valid_to meaning still in force. It filters by date first, then vector search the text.
 
-- <b> Agent </b> -> The PolicyPilot agent that answers with four tools: search_policies (policy text in force on as_of), get_case (one case with its disputed transaction and events, read-only), count_days and add_days (business or calendar days, with the federal holidays from the case DB; the agent never counts days itself). query_cases (free SQL over the case DB) is deferred: no public question needs it. The agent reads the question's as_of date from QuestionContext, and must return a Prediction; ToolStrategy sends a validation error back to the model so it retries instead of the run failing. The system prompt contains the instructions that agent needs to follow.
+- <b> Agent </b> -> The PolicyPilot agent that answers with five tools: search_policies (policy text in force on as_of), related_documents (links to and from a document in force on as_of, from the document graph), get_case (one case with its disputed transaction and events, read-only), count_days and add_days (business or calendar days, with the federal holidays from the case DB; the agent never counts days itself). query_cases (free SQL over the case DB) is deferred: no public question needs it. The agent reads the question's as_of date from QuestionContext, and must return a Prediction; ToolStrategy sends a validation error back to the model so it retries instead of the run failing. The system prompt contains the instructions that agent needs to follow.
     - an announced change doesn't apply before its effective date
     - date first, then authority (Law > Policy > Standard > Procedure > WI/JA)
     - when a question names a document, search once more for later memos and bulletins
-    - search at most 4 times, then answer or refuse; this one is also enforced in code (ToolCallLimitMiddleware blocks a 5th search)
+    - search at most 4 times, then answer or refuse; this one is also enforced in code (ToolCallLimitMiddleware blocks a 5th search; related_documents is capped at 2 calls)
     - quote one complete sentence; in a conflict, name the source and the reason
 
 - <b> Quote check </b> -> Component that ensures that every quote is word to word in the Agent answer (Prediction). Failed quotes are dropped; if none are left, the answer becomes a refusal.
@@ -135,7 +135,7 @@ DOP-xxx → CPS-SOP-xxx link comes from the CPS-SOP header field Replaces (prese
 
 ### Data Models
 
-Relationships are the foreign keys below; links between documents are covered in "Design choices: why not LightRAG".
+Relationships are the foreign keys below; links between documents found in the text are in the `links` table (see "Graph schema").
 
 ```mermaid
 ---
@@ -219,6 +219,35 @@ Reading the lines: `||` exactly one, `|o` zero or one, `o{` zero or more. The do
 Full column definitions: Design_Notes (section "System Architecture") and `src/policypilot/store/schema.sql`.
 
 
+### Graph schema
+
+The knowledge graph lives in the same SQLite DB. Nodes are documents, versions and regulation sections; edges are either structural (foreign keys, set at ingest and by the change feed) or found in the text: the `links` table, filled by a rule-based parser that looks for document ids and regulation section numbers in each version's chunks. Why rule-based and not an LLM-built graph such as LightRAG is explained in "Design choices: why not LightRAG" below.
+
+```mermaid
+flowchart LR
+    Doc["document<br/>(doc_id)"] -->|has version| Ver["versions<br/>(doc_id, version,<br/>valid_from, valid_to)"]
+    Ver -->|supersedes| Ver
+    Ver -->|has chunk| Chunk["chunks"]
+    File["physical_file"] -->|copy of| Ver
+    Ver -->|"links: supersedes / retires /<br/>changes / mentions"| Doc
+    Ver -->|"links: cites_regulation"| Reg["document type law<br/>REG-E-1005.11, REG-Z-1026.13"]
+```
+
+| Edge | From → to | Where it comes from | Count (final DB) |
+|---|---|---|---|
+| has version | document → version | ingest | 491 versions |
+| supersedes (lineage) | version → previous version, also across renames (DOP-211 v2 → CPS-SOP-211 v1) | headers, version order, change feed | 213 |
+| copy of | file → version | ingest | |
+| supersedes / retires / changes | version → document | `links`: a doc_id in a sentence with a change verb (supersede, replace / retire, rescind / override, amend, update, supplement) | ~630 |
+| mentions | version → document | `links`: a doc_id with no change verb | ~4,965 |
+| cites_regulation | version → regulation section | `links`: "1005.11", "12 CFR 1026.13" → REG-E-1005.11, REG-Z-1026.13 | 20 |
+
+**Why edges start at a version.** A link belongs to the version whose text contains it, so the as-of filter applies to the graph too: on 2026-11-26 CPS-SOP-211 is "changed by" OB-2026-21 v1, and on 2026-11-20 (before the bulletin) it is not. The graph is temporal without a separate graph store.
+
+**How the agent uses it.** The `related_documents(doc_id)` tool returns, for the question's date, the documents in force that change, supersede or retire it, how many mention it, which regulation sections it cites, and which documents cite a regulation section. It is a lead: the agent still reads and quotes the linked document through `search_policies`.
+
+**Limits.** Links come from explicit ids and section numbers only ("Regulation E" without a section is not linked). The kind is set per sentence, so two ids in one sentence get the same kind, and a request such as "please update the job aid" counts as a change. Built by `src/policypilot/ingest/graph.py`, rebuilt at the end of every `ingest` and `changes` run.
+
 ### Versions and dates
 
 Every answer depends on which version was in force on the question's as_of date. The rules are in Design_Notes; this is how the system applies them.
@@ -271,7 +300,7 @@ PolicyPilot is not LightRAG or a GraphRAG system. It is an **agentic RAG with as
 
 | Option | How | Trade-off |
 |---|---|---|
-| A. Rule-based links | find `doc_id` mentions in each version's text and label them (overrides / retires / references / mentions); each edge belongs to a **version**, so the graph is temporal and the as-of filter still applies | chosen; deterministic and free, but only finds explicit `doc_id` mentions |
+| A. Rule-based links | find doc_id and regulation section mentions in each version's text and label them by the verb in the same sentence (supersedes / retires / changes / mentions / cites_regulation); each edge belongs to a **version**, so the graph is temporal and the as-of filter still applies | **built** (see "Graph schema"); deterministic and free, but only finds explicit ids and section numbers |
 | B. LLM entity extraction | an LLM extracts concepts and relations per chunk | finds concepts without ids; ~8,000 calls, non-deterministic, can invent relations |
 | C. LightRAG on top | index the corpus a second time with LightRAG | quick to try; a second index with no versions or dates, so its answers cannot be cited by version |
 
@@ -303,3 +332,5 @@ PolicyPilot is not LightRAG or a GraphRAG system. It is an **agentic RAG with as
 | `query_cases` deferred | questions that count or list cases across the database cannot be answered | read-only SELECT tool with a row limit |
 | One run per configuration | differences of 1 to 2 questions are within run-to-run noise | repeat runs and report the spread |
 | Proxy scoring | our score checks citations, not the wording of the answer | grade answers against the key text |
+| No live regulation API tool (eCFR, Federal Register, CFPB) | answers use the regulation versions in `data/real/` only; a rule published after the snapshot is not seen | a tool that fetches the eCFR version for a date, cached as a new REG version |
+| Registry status "expired" (2 rows) is not used | the two temporary COVID exception memos (MEMO-2020-04, MEMO-2020-09) have no successor, so they still count as in force today; their end date is only in their text | set `valid_to` from an expiry date in the text, the registry or a change event |

@@ -147,6 +147,38 @@ What the numbers hide:
 - **report_detail (1 / 10) is a retrieval problem:** the audit and QA reports are often not in the search results, and one (IA-2025-02) is a scanned PDF with no text.
 - One run per configuration: single-question changes can be noise, but 0 loops and the database answers are clear effects.
 
+### Citation quality and refusal quality
+
+Computed from the same runs (no API calls). "Key" = the answer key's `(doc_id, version)` citations.
+
+| Measure | Baseline | Final |
+|---|---|---|
+| Citations that match a key `(doc_id, version)` | 98 / 137 (72%) | 113 / 166 (68%) |
+| Right document, wrong version | 1 (1%) | 1 (1%) |
+| Another document (often a related procedure or bulletin, e.g. DOP-211 instead of POL-001 for the database questions) | 38 (28%) | 52 (31%) |
+| Answers where **every** citation is in the key | 56 / 84 | 62 / 98 |
+| Every quote word for word in the cited version | 100% (checked in code; failing quotes are dropped) | 100% |
+| Unanswerable questions refused | 7 / 7 | 7 / 7 (now on purpose, not by the step limit) |
+| Unanswerable questions answered anyway | 0 | 0 |
+| Answerable questions refused | 26 / 110 | **12 / 110** |
+
+The version is almost never wrong (1 citation in each run): the as-of filter does its job. Most citation misses are a different document that says the same thing, typically the procedure instead of the policy it implements. Over-refusal more than halved (26 → 12), mostly from the quote-check fix and the search cap.
+
+### After the final run: document graph check
+
+The document graph and its `related_documents` tool were added after the final run, so `predictions.jsonl` (run 08) does not use them. A check on 6 conflict and as_of questions (`runs/09_graph_check.jsonl`, Haiku):
+
+| Q | Final run | With the graph tool | What happened |
+|---|---|---|---|
+| Q046 | ❌ | ❌ | step limit |
+| Q048 | ❌ | ❌ | still cites the bulletin that announces $500 |
+| Q054 | ✅ | ✅ | cites CPS-SOP-230 and the overriding OB-2024-11 |
+| Q057 | ✅ | ❌ | step limit |
+| Q058 | ❌ | ✅ | cites CPS-SOP-208 and the later terms |
+| Q071 | ❌ | ❌ | names the wrong retiring documents |
+
+Same score (2 / 6), but two questions hit the step limit again: the search cap limits `search_policies` only, and the agent spent its steps on `related_documents`. Fix applied after this check: `related_documents` is now capped at 2 calls per question (`MAX_GRAPH_CALLS`), the same way as search. The capped version has not been re-run; a full run with the graph is the next step.
+
 ## 6. Not done and next steps
 
 | Item | Expected effect |
