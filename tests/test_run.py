@@ -80,6 +80,23 @@ def test_quote_from_another_version_is_dropped(conn):
     assert dropped == 1
 
 
+def test_version_glued_to_doc_id_is_read_as_the_doc_id(conn):
+    # the model copied "POL-1 v1" from the search header line
+    glued = GOOD.model_copy(update={"doc_id": "POL-1 v1"})
+    checked, dropped = check_quotes(conn, _prediction([glued]))
+    assert checked.citations == [GOOD]
+    assert checked.refused is False
+    assert dropped == 0
+
+
+def test_a_different_version_suffix_is_not_stripped(conn):
+    # "POL-1 v2" with version 1 is not a repeat of the version: keep it as is
+    mixed = GOOD.model_copy(update={"doc_id": "POL-1 v2"})
+    checked, dropped = check_quotes(conn, _prediction([mixed]))
+    assert checked.refused is True
+    assert dropped == 1
+
+
 def test_all_quotes_fail_becomes_refusal(conn):
     checked, dropped = check_quotes(conn, _prediction([INVENTED, WRONG_VERSION]))
     assert checked.refused is True

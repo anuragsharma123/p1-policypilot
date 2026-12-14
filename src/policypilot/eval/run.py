@@ -27,7 +27,9 @@ def check_quotes(
 ) -> tuple[Prediction, int]:
     """Keep only citations whose quote is word for word in the cited version.
 
-    Returns the checked Prediction (a copy) and how many citations were dropped.
+    A doc_id with the version glued on ("DOP-211 v1" for version 1) is read
+    as "DOP-211". Returns the checked Prediction (a copy) and how many
+    citations were dropped.
     If no citation survives, including an answer that gave none, the prediction
     becomes a refusal (Design_Notes rule 15(b)). A prediction Claude already
     refused is returned as it is.
@@ -39,6 +41,13 @@ def check_quotes(
         return (prediction, 0)
 
     for citation in prediction.citations:
+        # the search header reads "DOP-211 v1 …", and the model sometimes
+        # copies "DOP-211 v1" as the doc_id; drop the version it repeats
+        suffix = f" v{citation.version}"
+        if citation.doc_id.endswith(suffix):
+            citation = citation.model_copy(
+                update={"doc_id": citation.doc_id.removesuffix(suffix)}
+            )
         matched_answer = findable(conn, citation.model_dump())
         if matched_answer:
             kept.append(citation)

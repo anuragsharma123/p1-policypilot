@@ -1,7 +1,8 @@
-"""Command line: one command to build the DB, one to ask a question.
+"""Command line: build the DB, ask one question, or run the eval.
 
     uv run policypilot ingest                 # corpus -> SQLite, then the change feed
     uv run policypilot ask "How quickly must Claims Intake acknowledge a claim?" --as-of 2026-11-23
+    uv run policypilot eval --batches 6       # 117 public questions, 20 per batch
 
 Run from the repository root (data paths are relative).
 """
@@ -64,6 +65,28 @@ def ask(question: str, as_of: str, db_path: Path, model: str | None) -> int:
     return 0
 
 
+def run_eval(batch: int, batches: int, out: Path, db_path: Path) -> int:
+    """Answer the public questions in batches of `batch`, at most `batches` batches.
+
+    Resumes from `out` (answered ids are skipped) and stops early when every
+    question is answered. One batch at a time is the default, so each batch
+    can be checked before more API calls are made.
+    """
+    from policypilot.eval.run import QUESTIONS, read_jsonl, run_batch
+
+    if not db_path.exists():
+        print(f"{db_path} not found; run `uv run policypilot ingest` first.")
+        return 1
+    total = len(read_jsonl(QUESTIONS))
+    for _ in range(batches):
+        answered = len(read_jsonl(out)) if out.exists() else 0
+        if answered >= total:
+            print(f"All {total} questions answered in {out}.")
+            break
+        run_batch(n=batch, out_path=out, db_path=db_path)
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="policypilot")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -83,9 +106,21 @@ def main(argv: list[str] | None = None) -> int:
         "--model", help="e.g. anthropic:claude-sonnet-5-5 (default: Haiku)"
     )
 
+    p_eval = sub.add_parser("eval", help="answer the public questions in batches")
+    p_eval.add_argument("--batch", type=int, default=20, help="questions per batch")
+    p_eval.add_argument(
+        "--batches", type=int, default=1, help="how many batches to run (default 1)"
+    )
+    p_eval.add_argument(
+        "--out", type=Path, default=Path("submission/predictions.jsonl")
+    )
+    p_eval.add_argument("--db", type=Path, default=DEFAULT_DB)
+
     args = parser.parse_args(argv)
     if args.command == "ingest":
         return ingest(args.db, args.force, not args.no_changes)
+    if args.command == "eval":
+        return run_eval(args.batch, args.batches, args.out, args.db)
     return ask(args.question, args.as_of, args.db, args.model)
 
 

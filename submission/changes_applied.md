@@ -1,6 +1,6 @@
 # Changes applied
 
-Run 2 · 2026-12-12 · 7 events · 18 log rows (recon_log, step = change_feed)
+Run 2 · 2026-12-13 · 7 events · 18 log rows (recon_log, step = change_feed)
 
 Rule 1: the change feed wins over the file header; differences are logged.
 Option B: a replaced file keeps its row with deleted_on set.

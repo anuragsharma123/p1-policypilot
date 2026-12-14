@@ -120,7 +120,7 @@ DOP-xxx → CPS-SOP-xxx link comes from the CPS-SOP header field Replaces (prese
     - an announced change doesn't apply before its effective date
     - date first, then authority (Law > Policy > Standard > Procedure > WI/JA)
     - when a question names a document, search once more for later memos and bulletins
-    - refuse after 2–3 searches that find nothing relevant
+    - search at most 4 times, then answer or refuse; this one is also enforced in code (ToolCallLimitMiddleware blocks a 5th search)
     - quote one complete sentence; in a conflict, name the source and the reason
 
 - <b> Quote check </b> -> Component that ensures that every quote is word to word in the Agent answer (Prediction). Failed quotes are dropped; if none are left, the answer becomes a refusal.
@@ -274,3 +274,32 @@ PolicyPilot is not LightRAG or a GraphRAG system. It is an **agentic RAG with as
 | A. Rule-based links | find `doc_id` mentions in each version's text and label them (overrides / retires / references / mentions); each edge belongs to a **version**, so the graph is temporal and the as-of filter still applies | chosen; deterministic and free, but only finds explicit `doc_id` mentions |
 | B. LLM entity extraction | an LLM extracts concepts and relations per chunk | finds concepts without ids; ~8,000 calls, non-deterministic, can invent relations |
 | C. LightRAG on top | index the corpus a second time with LightRAG | quick to try; a second index with no versions or dates, so its answers cannot be cited by version |
+
+### Tried and dropped
+
+| What | Result | Why dropped or changed |
+|---|---|---|
+| Claude CLI (`claude -p`) as the model backend with an own JSON tool loop | designed, replaced before coding | LangChain `create_agent` gives the tool loop, retries and structured output; the CLI path would need its own parsing |
+| Keyword search (SQLite FTS5) merged with vector search by rank fusion | planned, not built | cut for time; the per-document chunk cap fixed the main crowding case (Q048) first |
+| Search without a cap on chunks per document | dropped | a bulletin filled all 5 results (Q048); now at most 2 chunks per document |
+| Prompt rules for conflicts and refusals (Design_Notes 18) | kept | fixed 1 of 4 targeted misses (Q058); Haiku does not reliably run the extra search or stop early |
+| "Refuse after 2–3 searches" as a prompt rule only | replaced | Haiku ignored it (18–20 loops); now enforced in code with `ToolCallLimitMiddleware` (at most 4 searches): 0 loops, final score 77 → 81 |
+| Final run on Sonnet 5.5 | dropped | the API rejects the forced tool call that `ToolStrategy` uses for the structured answer |
+| `query_cases` (free read-only SQL over the case DB) | deferred | every public database question names a case, so `get_case` covers them; counts and lists across cases have no public question |
+| Holiday calendar from `data/real/calendar/` | replaced | the case DB `holidays` table has the same dates (observed days included) and is opened read-only like the case data |
+| Graph by LLM extraction or LightRAG (options B, C) | dropped by design | see "Design choices: why not LightRAG" |
+
+### Known gaps
+
+| Gap | Effect | Next step |
+|---|---|---|
+| No body reader for xlsx and pptx (21 files) | their metadata comes from the registry, but their text is not searchable | add openpyxl / python-pptx readers |
+| 7 scanned PDFs have no text; IA-2025-02 also has no date anywhere | not searchable; IA-2025-02 v1 is never in force (Q138) | OCR, and a date from the change feed or a human |
+| Strict as-of filter | a question about a later event (Q071: which memo retired WI-031, asked before the memo's date) cannot see the answer | let the agent search without a date when the question asks about a change, not a rule |
+| Rules that only live in the prompt | the stop rule is now in code (at most 4 searches, 0 loops), but "search once more for later bulletins" and "an announced change does not apply yet" are still prompt-only; Haiku sometimes ignores them (Q048) | enforce in code: a second search for later memos/bulletins when a document is named |
+| Email authority | emails are searched and cited like other documents; an email that changes practice is not ranked against the authority order | give emails their own type in the authority order, or treat them as change events |
+| No keyword search | exact ids and terms depend on the embedding alone | FTS5 + rank fusion |
+| Sonnet 5.5 not usable with `ToolStrategy` | all runs are on Haiku | `ProviderStrategy` (native structured output) |
+| `query_cases` deferred | questions that count or list cases across the database cannot be answered | read-only SELECT tool with a row limit |
+| One run per configuration | differences of 1 to 2 questions are within run-to-run noise | repeat runs and report the spread |
+| Proxy scoring | our score checks citations, not the wording of the answer | grade answers against the key text |

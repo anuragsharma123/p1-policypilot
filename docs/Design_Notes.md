@@ -201,7 +201,7 @@ For example:
 
     The agent never counts days itself; it calls count_days / add_days. The agent has search_policies, get_case, count_days and add_days. Eval runs will be run in bunches of 20 with human in the loop to start the next batch, to control cost. query_cases is deferred (time); no public question needs counts or lists across cases.
 
-18. An announced change does not apply before its effective date. Time take the precedence if there is a conflict , then authority will take precedence. If a question names a document, search once more for later Memo and Bulletin to find if there are any new changes. If a search does not give a relevant answer after 2-3 attempts refuse to answer the question. If there is any kind of conflict , name the source and reason for it in the answer.
+18. An announced change does not apply before its effective date. Time take the precedence if there is a conflict , then authority will take precedence. If a question names a document, search once more for later Memo and Bulletin to find if there are any new changes. At most 4 search_policies calls per question, enforced in code (ToolCallLimitMiddleware); further calls are blocked and the agent must answer or refuse. If there is any kind of conflict , name the source and reason for it in the answer.
 
 ### System Architecture
 Here is how I would design my system to track the files and help answer the questions.

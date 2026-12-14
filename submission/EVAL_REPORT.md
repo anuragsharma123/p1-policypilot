@@ -108,12 +108,51 @@ We checked it on the 7 questions it targets before any full re-run (`submission/
 
 We also tried the same 7 questions on Sonnet 5.5. The API rejected the request (`tool_choice: type "tool" and "any" are not supported for this model`): the agent gets its structured `Prediction` through LangChain's `ToolStrategy`, which forces a tool call, and Sonnet 5.5 does not accept that. Using Sonnet needs a different structured-output strategy (next steps).
 
-## 5. Not done and next steps
+## 5. Final run
+
+Same 117 questions on Haiku, after everything above plus: the change feed applied, the DB rebuilt with full version lineage, at most 2 chunks per document in search, the prompt rules, and three new tools (`get_case`, `count_days`, `add_days`). It took three steps; each later step re-ran only the questions it targets, the other lines are unchanged:
+
+| Step | File | Score | Loops |
+|---|---|---|---|
+| a. Full run | `runs/06_final_haiku.jsonl` | 73 / 117 | 19 |
+| b. Quote-check fix, 13 questions re-run | `runs/07_final_fixed.jsonl` | 77 / 117 | 20 |
+| c. Search cap, 20 looped questions re-run | `runs/08_search_cap.jsonl` (= `predictions.jsonl`) | **81 / 117** | **0** |
+
+**b. A bug in the quote check.** 13 answers were refused by the quote check (8 in the baseline). In Q094 the answer was right ("13 business days … not within the deadline"), but the citation's `doc_id` was `"DOP-211 v1"`: the model copied the version from the search header line, so the check found no such document and turned a correct answer into a refusal. Fix: the quote check reads a `doc_id` that ends with its own version (`"DOP-211 v1"` with version 1) as `"DOP-211"`.
+
+**c. The search cap.** The prompt rule "refuse after 2 to 3 searches" did not stop Haiku (section 4), so the limit moved into code: LangChain's `ToolCallLimitMiddleware` allows at most 4 `search_policies` calls per question; a further call is blocked with a message and the agent must answer or refuse. Of the 20 looped questions, 8 are now correct: the 4 unanswerable ones are refused on purpose ("Policy does not cover …") instead of by the step limit, and Q043, Q060, Q149 and Q170 are answered from what the first searches found. The report_detail questions are now refused instead of looping: their audit report is not found by search (next steps).
+
+| Question type | Baseline | Final | Refused (final) |
+|---|---|---|---|
+| document_detail | 19 / 30 | 22 / 30 | 1 |
+| fact | 17 / 20 | 19 / 20 | 0 |
+| as_of | 12 / 14 | 10 / 14 | 2 |
+| report_detail | 2 / 10 | 1 / 10 | 6 |
+| multi_hop | 5 / 8 | 6 / 8 | 1 |
+| deadline_calc | 5 / 8 | 6 / 8 | 2 |
+| conflict | 4 / 7 | 6 / 7 | 0 |
+| unanswerable | 7 / 7 | 7 / 7 | 7 |
+| database | 0 / 7 | 0 / 7 | 0 |
+| decision_detail | 4 / 6 | 4 / 6 | 0 |
+| **Total** | **75 / 117 (64%)** | **81 / 117 (69%)** | **19** |
+
+Loops: 18 in the baseline, **0** in the final run.
+
+Gained: Q007, Q026, **Q049** (change feed), **Q054** and **Q060** (conflict rules), Q068, **Q082** (day tools), Q134, Q147, Q149, Q161. Lost: Q030, Q033, Q048, Q135, Q146.
+
+What the numbers hide:
+
+- **Database questions: 0 / 7 by the proxy, 6 / 7 right by the answer.** With `get_case` and `count_days` the agent now reads the case and counts the days: Q094 "No, 13 business days", Q095 "No, 11", Q097 "Yes, 8", Q098 "Yes, 5", Q100 "a Fedwire transfer, not Reg E", Q103 "86 days, not timely" all match the key. They cite the procedure in force (DOP-211 v1) or Reg E instead of the key's POL-001 version, so the proxy marks them wrong. Q101 is wrong: it misses the 20-day period for a new account.
+- **The as_of losses are the model's choice, not search.** For Q048 the rule in force (CPS-SOP-211 v2, $250) is now in the top 5, but Haiku still answers from the bulletin that announces $500 for a later date; Q033's top hit is the right DOP-201 v1, but the agent cites POL-009 from a later search.
+- **report_detail (1 / 10) is a retrieval problem:** the audit and QA reports are often not in the search results, and one (IA-2025-02) is a scanned PDF with no text.
+- One run per configuration: single-question changes can be noise, but 0 loops and the database answers are clear effects.
+
+## 6. Not done and next steps
 
 | Item | Expected effect |
 |---|---|
-| `query_cases` tool | database questions (0 / 7) |
-| Business-day calculator tool | deadline_calc (5 / 8) |
-| Enforce the extra search and the stop rule in code instead of the prompt (e.g. a second search for later memos/bulletins when a document is named; a lower step limit with a proper "not covered" answer) | Q054, the 18 loops |
-| Max chunks per document, keyword search with rank fusion | Q048, report_detail and document_detail retrieval |
+| ~~Case lookup and business-day tools~~ | done after this report's baseline: `get_case`, `count_days`, `add_days` (see section 5) |
+| `query_cases` (read-only SQL across cases) | deferred: no public question needs counts or lists across cases |
+| ~~Stop rule in code~~ (done: at most 4 searches, section 5); the extra search for later memos/bulletins when a document is named is still prompt-only | Q048-type choices |
+| ~~Max chunks per document~~ (done: 2 per document, Q048 fixed in search); keyword search with rank fusion | Q048, report_detail and document_detail retrieval |
 | Structured output that Sonnet 5.5 accepts (native structured output instead of a forced tool call), then a final run on Sonnet | all types; not run |

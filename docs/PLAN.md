@@ -14,10 +14,10 @@ Due **Sun 2026-12-13 23:59 IST = Sun 10:29 PST** (portal deadline; aim to submit
 | M2d | As-of search | in-force filter first, then vector search; recall@5 = 59/110 questions | ✅ done | `5d13d5d` |
 | M2d-2/3 | Keyword search + RRF | FTS5 + rank fusion | ✂️ cut (time) | — |
 | M3a | Agent | LangChain `create_agent`, `search_policies` tool, `Prediction` schema, as-of in context | ✅ done | `7cad7e4`, `7187e91` |
-| M3b | More tools | `query_cases` (case DB), `business_days` | ✂️ `query_cases` cut; `business_days` if time allows | — |
+| M3b | More tools | `get_case` (case DB), `count_days` / `add_days` | ✅ done; `query_cases` deferred | `bbb9e55`, `6212b05` |
 | M4 | Eval runner | `check_quotes` → `to_line` → `run_batch` (batches of 20, resumable, loop-safe) | ✅ done | `4207565`, `8a3305a` |
 | M4 | Baseline eval | 117 questions on Haiku: **75/117 (64%)** | ✅ done | not committed yet |
-| M5 | Change feed | apply release-01/02/03 (UPSERT / RETIRE / DELETE), `changes_applied.md`, re-run eval per release | ⏳ next (Fri evening) | — |
+| M5 | Change feed | apply release-01/02/03 (UPSERT / RETIRE / DELETE), `changes_applied.md`, re-run eval per release | ✅ done | — |
 | M6 | Knowledge graph | edges between documents | ✂️ cut | — |
 | M7 | Submission | `ARCHITECTURE.md`, `EVAL_REPORT.md`, README, demo video, final Sonnet run | ⏳ Sat–Sun | — |
 
@@ -35,13 +35,13 @@ The Launchpad board (Sprint 1) tracks the work as stories `AS-1` … `AS-14`. Co
 | AS-4 M2d as-of vector search | Retrieval with exact citations | M2d | done |
 | AS-5 M3a agent + word-for-word quote check | Retrieval with exact citations | M3a | done |
 | AS-6 M5 change feed: apply releases 01-03 | Dates, versions and change releases | M5 | done |
-| AS-7 business_days tool | Tools for deadlines and data | M3b | to do |
+| AS-7 business_days tool | Tools for deadlines and data | M3b | done (`count_days` / `add_days`, holidays from the case DB) |
 | AS-8 M4 eval runner + baseline 75/117 | Evaluation and report | M4 | done |
 | AS-9 EVAL_REPORT.md | Evaluation and report | M7 | in progress |
 | AS-10 Refusal and authority prompt fixes | Conflicts and refusals | — | done (Design_Notes rule 18; EVAL_REPORT §4) |
 | AS-11 ARCHITECTURE.md, README, demo video, submit | Plan and architecture | M7 | in progress |
-| AS-12 Fix version lineage + cap chunks per document | Dates, versions and change releases | — | done in code (DB links after the next rebuild) |
-| AS-13 query_cases tool | Tools for deadlines and data | M3b | to do |
+| AS-12 Fix version lineage + cap chunks per document | Dates, versions and change releases | — | done (DB rebuilt 2026-12-13: 213 links) |
+| AS-13 query_cases tool | Tools for deadlines and data | M3b | `get_case` done; `query_cases` deferred (no public question needs it) |
 | AS-14 Document graph: overrides / retires / references links | Conflicts and refusals | M6 | to do |
 
 ## Baseline eval (Haiku, no tuning)
@@ -75,7 +75,8 @@ Correct = cites at least one version from the answer key, or refuses when the ke
 
 | Item | Why |
 |---|---|
-| Link same-doc versions in `link_supersedes` (v1 → v2 → …), then rebuild the DB and re-apply M5 | 177 of 177 versions ≥ 2 have no `supersedes_version_id`; M1 only linked renames (DOP → CPS-SOP v1). Dates are correct, so answers are not affected; this completes the lineage. |
+| ~~Link same-doc versions, rebuild, re-apply M5~~ | done 2026-12-13 (AS-12): 213 links; only XLS-APPROVAL v2 and XLS-ESC-v4 v4 have no previous version |
+| Final run on Haiku (117 questions) → `submission/runs/06_final_haiku.jsonl`, then `predictions.jsonl` | after the new tools and the rebuild |
 
 ## Remaining schedule
 

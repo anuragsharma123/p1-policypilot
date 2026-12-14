@@ -48,7 +48,8 @@ Prints the answer as one submission line: `answer`, `citations` (doc_id, version
 ## Evaluation
 
 ```bash
-uv run python -m policypilot.eval.run                 # next 20 unanswered questions -> submission/predictions.jsonl
+uv run policypilot eval                               # next 20 unanswered questions -> submission/predictions.jsonl
+uv run policypilot eval --batches 6 --out submission/runs/06_final_haiku.jsonl   # all 117, 20 per batch
 uv run python -m policypilot.eval.recall 5            # recall@5 of the search alone (no API calls)
 ```
 

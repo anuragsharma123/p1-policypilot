@@ -5,6 +5,7 @@ per-run config (recursion limit).
 
 from dotenv import load_dotenv
 from langchain.agents import create_agent
+from langchain.agents.middleware import ToolCallLimitMiddleware
 from langchain.agents.structured_output import ToolStrategy
 
 from policypilot.agent.schemas import Prediction
@@ -20,11 +21,12 @@ SYSTEM_PROMPT = """You are Policy Pilot agent. You will answer questions asked b
     Decide by date first, if conflict then decide by authority. The order of authority is defined as Law > Policy > Standard > Procedure > Work instruction / Job aid. 
     A later memo or bulletin wins only when it explicitly changes or overrides and only from its effective date. 
     If a question names a document, search once more for later memos, bulletins to ensure whether a later document changed it.
-    If there are no relevant findings after searching 2-3 times, refuse it as "Policy does not cover...".  Name the source followed in a conflict, and the reason 
+    You can search at most 4 times; if nothing relevant is found, refuse it as "Policy does not cover...".  Name the source followed in a conflict, and the reason 
     Use get_case for a named case and count_days/add_days for any day counting; never count days yourself.
 """
 
 load_dotenv()
+MAX_SEARCHES = 4
 
 
 def build_agent(model=DEFAULT_MODEL):
@@ -35,12 +37,21 @@ def build_agent(model=DEFAULT_MODEL):
     as_of date from QuestionContext, and must return a Prediction; ToolStrategy
     sends a validation error back to the model so it retries instead of the run
     failing. No checkpointer: every question is answered independently.
+    search_policies is capped at MAX_SEARCHES calls per question (ToolCallLimitMiddleware); further calls are
+    blocked and the agent must answer or refuse.
     """
     return create_agent(
         model=model,
         tools=[search_policies, get_case, count_days, add_days],
         system_prompt=SYSTEM_PROMPT,
         context_schema=QuestionContext,
+        middleware=[
+            ToolCallLimitMiddleware(
+                tool_name="search_policies",
+                run_limit=MAX_SEARCHES,
+                exit_behavior="continue",
+            )
+        ],
         response_format=ToolStrategy(
             schema=Prediction,
             handle_errors="That was not a valid Prediction. Return exactly one object matching the schema",
