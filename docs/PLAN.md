@@ -76,7 +76,17 @@ Correct = cites at least one version from the answer key, or refuses when the ke
 | Item | Why |
 |---|---|
 | ~~Link same-doc versions, rebuild, re-apply M5~~ | done 2026-12-13 (AS-12): 213 links; only XLS-APPROVAL v2 and XLS-ESC-v4 v4 have no previous version |
-| Final run on Haiku (117 questions) → `submission/runs/06_final_haiku.jsonl`, then `predictions.jsonl` | after the new tools and the rebuild |
+| ~~Final run on Haiku (117 questions)~~ | done 2026-12-13: 81 / 117, 0 loops (`runs/08_search_cap.jsonl` = `predictions.jsonl`) |
+
+## To do next (after submission)
+
+| Item | Expected gain | Effort |
+|---|---|---|
+| Keyword search (SQLite FTS5) merged with vector search by rank fusion | report_detail (1 / 10), document_detail, and the database citations: POL-001 v2 is ranked below the procedure DOP-211 that repeats it | 2–3 h |
+| Run on Sonnet 5.5 with native structured output (`ProviderStrategy` instead of `ToolStrategy`, which Sonnet rejects) | likely the largest overall gain; unmeasured | ~30 min + a full run (~$2–3) |
+| "Announced change" rule in code: a document dated before a change it announces does not override the rule in force | as_of (Q048 type) | 1–2 h |
+| Full run with the document graph (`related_documents`, capped at 2 calls) | conflict, multi_hop | a full run |
+| `query_cases` (read-only SQL across cases), live regulation APIs, text from xlsx / pptx | hidden questions | 1 h+ each |
 
 ## Remaining schedule
 

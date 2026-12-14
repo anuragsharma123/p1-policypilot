@@ -313,6 +313,7 @@ PolicyPilot is not LightRAG or a GraphRAG system. It is an **agentic RAG with as
 | Search without a cap on chunks per document | dropped | a bulletin filled all 5 results (Q048); now at most 2 chunks per document |
 | Prompt rules for conflicts and refusals (Design_Notes 18) | kept | fixed 1 of 4 targeted misses (Q058); Haiku does not reliably run the extra search or stop early |
 | "Refuse after 2–3 searches" as a prompt rule only | replaced | Haiku ignored it (18–20 loops); now enforced in code with `ToolCallLimitMiddleware` (at most 4 searches): 0 loops, final score 77 → 81 |
+| Prompt rule "cite the higher-authority document (policy) too, not only the procedure" | dropped | checked on 10 questions (`runs/10_authority_check.jsonl`): 3 / 10 before and after. The policy chunk (POL-001 v2) holds the exact sentence but vector search ranks the procedure that repeats it (DOP-211) above it even for "POL-001 provisional credit", so the model never sees it: a retrieval problem, not a prompt one |
 | Final run on Sonnet 5.5 | dropped | the API rejects the forced tool call that `ToolStrategy` uses for the structured answer |
 | `query_cases` (free read-only SQL over the case DB) | deferred | every public database question names a case, so `get_case` covers them; counts and lists across cases have no public question |
 | Holiday calendar from `data/real/calendar/` | replaced | the case DB `holidays` table has the same dates (observed days included) and is opened read-only like the case data |

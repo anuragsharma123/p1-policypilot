@@ -179,6 +179,10 @@ The document graph and its `related_documents` tool were added after the final r
 
 Same score (2 / 6), but two questions hit the step limit again: the search cap limits `search_policies` only, and the agent spent its steps on `related_documents`. Fix applied after this check: `related_documents` is now capped at 2 calls per question (`MAX_GRAPH_CALLS`), the same way as search. The capped version has not been re-run; a full run with the graph is the next step.
 
+### Tried after the final run: cite the policy, not only the procedure
+
+For the database questions the agent reaches the right conclusion but cites the procedure (DOP-211 v1) instead of the policy the key expects (POL-001 v2). A prompt rule to also cite the higher-authority document was checked on 10 questions (`runs/10_authority_check.jsonl`): 3 / 10 before and after, no regressions. The cause is retrieval: POL-001 v2 contains the exact sentence, but vector search ranks DOP-211 above it even for the query "POL-001 provisional credit". The rule was dropped; keyword search (below) is the fix to try.
+
 ## 6. Not done and next steps
 
 | Item | Expected effect |
