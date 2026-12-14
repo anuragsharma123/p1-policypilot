@@ -4,7 +4,7 @@ An assistant for a bank's disputes team that answers policy questions **for a gi
 
 DataSense AI Launchpad · Sprint 1 · Project 1. The original problem page is in [docs/COURSE_README.md](docs/COURSE_README.md).
 
-**Demo video:** _link added on submission_
+**Demo video:** [PolicyPilot demo (Google Drive)](https://drive.google.com/file/d/1h5_h2uiWMaGWtaQrcmpeTOC1j_QbB-kj/view?usp=sharing)
 
 | Deliverable | File |
 |---|---|
