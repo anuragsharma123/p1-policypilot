@@ -1,6 +1,7 @@
-"""Command line: build the DB, ask one question, or run the eval.
+"""Command line: build the DB, apply changes, ask one question, or run the eval.
 
     uv run policypilot ingest                 # corpus -> SQLite, then the change feed
+    uv run policypilot changes --db out/demo.db   # apply the releases to an existing DB
     uv run policypilot ask "How quickly must Claims Intake acknowledge a claim?" --as-of 2026-11-23
     uv run policypilot eval --batches 6       # 117 public questions, 20 per batch
 
@@ -18,11 +19,12 @@ DEFAULT_DB = Path("out/policypilot.db")
 
 
 def ingest(db_path: Path, force: bool, with_changes: bool) -> int:
-    """Build the DB from the corpus (M1 + M2), then apply the change feed (M5)."""
+    """Build the DB from the corpus (M1 + M2), apply the change feed (M5), then link documents."""
     from policypilot.change_feed.change_feed import (
         apply_change_feed,
         write_changes_applied,
     )
+    from policypilot.ingest.graph import load_links
     from policypilot.ingest.pipeline import run_baseline
     from policypilot.store.db import create_db
     from policypilot.store.load import load
@@ -40,7 +42,40 @@ def ingest(db_path: Path, force: bool, with_changes: bool) -> int:
         events, entries, run_id = apply_change_feed(conn)
         write_changes_applied(events, entries, run_id)
         print(f"Change feed applied: run {run_id}, {len(entries)} log rows.")
+    print(f"Document graph: {load_links(conn)} links.")
     conn.close()
+    return 0
+
+
+def apply_changes(db_path: Path, out: Path) -> int:
+    """Apply the change releases to an existing DB (no rebuild) and write the log.
+
+    For a demo: `ingest --no-changes`, ask, `changes`, ask again. Re-applying
+    is safe: events already applied are logged as such and change nothing.
+    """
+    from policypilot.change_feed.change_feed import (
+        apply_change_feed,
+        write_changes_applied,
+    )
+    from policypilot.ingest.graph import load_links
+    from policypilot.store.db import create_db
+
+    if not db_path.exists():
+        print(f"{db_path} not found; run `uv run policypilot ingest` first.")
+        return 1
+    conn = create_db(db_path)  # schema is IF NOT EXISTS: adds any new table
+    events, entries, run_id = apply_change_feed(conn)
+    n_links = load_links(conn)
+    conn.close()
+    write_changes_applied(events, entries, run_id, out)
+    n_events = sum(len(e) for e in events.values())
+    print(
+        f"Applied {len(events)} releases ({n_events} events) to {db_path}:"
+        f" run {run_id}, {len(entries)} log rows, {n_links} document links."
+        f" Log: {out}"
+    )
+    for e in entries:
+        print(f"  {e.event_id}  {e.field}: {e.reason}")
     return 0
 
 
@@ -116,9 +151,19 @@ def main(argv: list[str] | None = None) -> int:
     )
     p_eval.add_argument("--db", type=Path, default=DEFAULT_DB)
 
+    p_changes = sub.add_parser(
+        "changes", help="apply the change releases to an existing DB"
+    )
+    p_changes.add_argument("--db", type=Path, default=DEFAULT_DB)
+    p_changes.add_argument(
+        "--out", type=Path, default=Path("submission/changes_applied.md")
+    )
+
     args = parser.parse_args(argv)
     if args.command == "ingest":
         return ingest(args.db, args.force, not args.no_changes)
+    if args.command == "changes":
+        return apply_changes(args.db, args.out)
     if args.command == "eval":
         return run_eval(args.batch, args.batches, args.out, args.db)
     return ask(args.question, args.as_of, args.db, args.model)

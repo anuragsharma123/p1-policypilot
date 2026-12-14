@@ -70,3 +70,12 @@ PRAGMA foreign_keys = ON;
     embedding       BLOB,
     UNIQUE (version_id, seq)        
   );
+
+  CREATE TABLE IF NOT EXISTS links(
+    from_version_id     TEXT NOT NULL REFERENCES versions(version_id),
+    to_doc_id           TEXT NOT NULL REFERENCES document(doc_id),
+    kind                TEXT NOT NULL CHECK (kind IN ('mentions', 'changes', 'cites_regulation', 'retires', 'supersedes', 'supplement')),
+    chunk_id            INTEGER NOT NULL REFERENCES chunks(chunk_id),
+    UNIQUE (from_version_id, to_doc_id, kind)
+  ); 
+

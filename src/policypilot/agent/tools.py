@@ -185,3 +185,66 @@ def add_days(start: str, days: int, business: bool = True) -> str:
         return f"{result} ({result:%A}) is {days} calendar days after {start}"
     except ValueError as e:
         return f"Error: {e}"
+
+
+IN_FORCE = "v.valid_from <= ? AND (v.valid_to IS NULL OR v.valid_to > ?)"
+
+
+@tool
+def related_documents(doc_id: str, runtime: ToolRuntime[QuestionContext]) -> str:
+    """Links between documents, in force on the question's date.
+
+    Use it when a question names a document, to find later memos or
+    bulletins that change, supersede or retire it, and the documents and
+    regulation sections it refers to. Links are found by doc_id and
+    regulation citations in the text (e.g. "CPS-SOP-211", "1005.11"); read
+    the linked document with search_policies before citing it.
+
+    Args:
+        doc_id: The document id, e.g. "CPS-SOP-211" or "REG-E-1005.11".
+    """
+    as_of = runtime.context.as_of
+    conn = sqlite3.connect(f"file:{runtime.context.db_path}?mode=ro", uri=True)
+    incoming = conn.execute(
+        "SELECT DISTINCT v.doc_id, v.version, l.kind FROM links l"
+        " JOIN versions v ON v.version_id = l.from_version_id"
+        f" WHERE l.to_doc_id = ? AND {IN_FORCE} ORDER BY v.doc_id, v.version",
+        (doc_id, as_of, as_of),
+    ).fetchall()
+    outgoing = conn.execute(
+        "SELECT DISTINCT l.to_doc_id, l.kind FROM links l"
+        " JOIN versions v ON v.version_id = l.from_version_id"
+        f" WHERE v.doc_id = ? AND {IN_FORCE} ORDER BY l.to_doc_id",
+        (doc_id, as_of, as_of),
+    ).fetchall()
+    conn.close()
+    if not incoming and not outgoing:
+        return f"No links for {doc_id} on {as_of}"
+
+    lines = [f"{doc_id} on {as_of}"]
+    changed_by = [
+        f"  {src} v{ver} ({kind})"
+        for src, ver, kind in incoming
+        if kind in ("changes", "supersedes", "retires")
+    ]
+    if changed_by:
+        lines.append(
+            "Changed by (documents in force that change, supersede or retire it):"
+        )
+        lines.extend(changed_by)
+    cited_by = [
+        f"{src} v{ver}" for src, ver, kind in incoming if kind == "cites_regulation"
+    ]
+    if cited_by:
+        lines.append("Cited by: " + ", ".join(cited_by))
+    mentioned_by = {(src, ver) for src, ver, kind in incoming if kind == "mentions"}
+    if mentioned_by:
+        lines.append(f"Mentioned by {len(mentioned_by)} other documents.")
+    refers = [f"{to} ({kind})" for to, kind in outgoing if kind != "mentions"]
+    mentions = {to for to, kind in outgoing if kind == "mentions"}
+    if refers or mentions:
+        text = "Refers to: " + (", ".join(refers) if refers else "no changes")
+        if mentions:
+            text += f"; mentions {len(mentions)} others"
+        lines.append(text)
+    return "\n".join(lines)

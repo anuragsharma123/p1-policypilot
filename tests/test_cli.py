@@ -54,3 +54,8 @@ def test_eval_stops_when_every_question_is_answered(tmp_path, monkeypatch, capsy
     assert main([*args, "--batches", "10"]) == 0
     assert len(calls) == 3  # 50 + 50 + 17 = 117, then it stops
     assert "All 117 questions answered" in capsys.readouterr().out
+
+
+def test_changes_without_a_db_says_to_ingest_first(tmp_path, capsys):
+    assert main(["changes", "--db", str(tmp_path / "none.db")]) == 1
+    assert "policypilot ingest" in capsys.readouterr().out

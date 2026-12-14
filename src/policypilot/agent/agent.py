@@ -10,7 +10,13 @@ from langchain.agents.structured_output import ToolStrategy
 
 from policypilot.agent.schemas import Prediction
 from policypilot.agent.state import QuestionContext
-from policypilot.agent.tools import add_days, count_days, get_case, search_policies
+from policypilot.agent.tools import (
+    add_days,
+    count_days,
+    get_case,
+    related_documents,
+    search_policies,
+)
 
 DEFAULT_MODEL = "anthropic:claude-haiku-4-5-20251001"
 SYSTEM_PROMPT = """You are Policy Pilot agent. You will answer questions asked based on the tool results (policy documents and case data). 
@@ -22,11 +28,12 @@ SYSTEM_PROMPT = """You are Policy Pilot agent. You will answer questions asked b
     A later memo or bulletin wins only when it explicitly changes or overrides and only from its effective date. 
     If a question names a document, search once more for later memos, bulletins to ensure whether a later document changed it.
     You can search at most 4 times; if nothing relevant is found, refuse it as "Policy does not cover...".  Name the source followed in a conflict, and the reason 
-    Use get_case for a named case and count_days/add_days for any day counting; never count days yourself.
+    Use get_case for a named case and count_days/add_days for any day counting; never count days yourself. When a question names a document, call related_documents to see later memos or bulletins that change it.
 """
 
 load_dotenv()
 MAX_SEARCHES = 4
+MAX_GRAPH_CALLS = 2
 
 
 def build_agent(model=DEFAULT_MODEL):
@@ -42,7 +49,7 @@ def build_agent(model=DEFAULT_MODEL):
     """
     return create_agent(
         model=model,
-        tools=[search_policies, get_case, count_days, add_days],
+        tools=[search_policies, get_case, count_days, add_days, related_documents],
         system_prompt=SYSTEM_PROMPT,
         context_schema=QuestionContext,
         middleware=[
@@ -50,7 +57,12 @@ def build_agent(model=DEFAULT_MODEL):
                 tool_name="search_policies",
                 run_limit=MAX_SEARCHES,
                 exit_behavior="continue",
-            )
+            ),
+            ToolCallLimitMiddleware(
+                tool_name="related_documents",
+                run_limit=MAX_GRAPH_CALLS,
+                exit_behavior="continue",
+            ),
         ],
         response_format=ToolStrategy(
             schema=Prediction,
