@@ -4,13 +4,20 @@ search_policies: as-of vector search over the chunks of the versions in force
     on the question's date.
 get_case: one dispute case from the case database (read-only), with its
     disputed transaction and its events.
+count_days / add_days: business or calendar days between dates, with the
+    federal holidays from the case database.
 """
 
+import functools
 import sqlite3
+from datetime import date
 
 from langchain.tools import ToolRuntime, tool
 
 from policypilot.agent.state import QuestionContext
+from policypilot.calendar_days import add_days as _add_days
+from policypilot.calendar_days import count_days as _count_days
+from policypilot.calendar_days import parse_date
 from policypilot.search.search import vector_search
 
 CASE_DB = "data/db/harborline_disputes.sqlite"
@@ -107,3 +114,74 @@ def get_case(case_id: str) -> str:
         response_text.append("Events\n" + event_str.rstrip())
 
     return "\n\n".join(response_text)
+
+
+@tool
+def count_days(start: str, end: str, business: bool = True) -> str:
+    """Count the days between two dates, e.g. notice date to provisional credit.
+
+    Business days (default) skip weekends and federal holidays (2016-2027).
+    The start date is day 0: the count covers the days after it, up to and
+    including the end date. Use it to check a deadline such as "within 10
+    business days" or "within 60 days".
+
+    Args:
+        start: First date, 'YYYY-MM-DD' (e.g. the notice date).
+        end: Last date, 'YYYY-MM-DD', on or after start.
+        business: True for business days, False for calendar days.
+    """
+    holiday_list = fetch_holidays()
+    years = {d.year for d in holiday_list}
+    start_date = parse_date(start)
+    end_date = parse_date(end)
+    if business:
+        for d in (start_date, end_date):
+            if d is not None and d.year not in years:
+                return f"No holiday calendar for {d.year} (covers 2016-2027)"
+    try:
+        n = _count_days(start, end, holiday_list, business)
+        if business:
+            return f"{n} business days from {start} to {end}"
+        return f"{n} calendar days from {start} to {end}"
+    except ValueError as e:
+        return f"Error: {e}"
+
+
+@functools.cache
+def fetch_holidays() -> dict[date, str]:
+    """Federal holidays from the case DB (read-only), {date: name}; loaded once."""
+    conn = sqlite3.connect(f"file:{CASE_DB}?mode=ro", uri=True)
+    conn.row_factory = sqlite3.Row
+    holiday_list = conn.execute("SELECT date, name FROM holidays").fetchall()
+    conn.close()
+    full_holiday_date = dict(sorted((parse_date(d), name) for d, name in holiday_list))
+    return full_holiday_date
+
+
+@tool
+def add_days(start: str, days: int, business: bool = True) -> str:
+    """The date a number of days after a start date, e.g. a deadline.
+
+    Business days (default) skip weekends and federal holidays (2016-2027).
+    The start date is day 0, so "10 business days after notice" is
+    add_days(notice_date, 10). Returns the date and its weekday.
+
+    Args:
+        start: Start date, 'YYYY-MM-DD' (e.g. the date the notice was received).
+        days: How many days to add, 0 or more.
+        business: True for business days, False for calendar days.
+    """
+    holiday_list = fetch_holidays()
+    years = {d.year for d in holiday_list}
+    start_date = parse_date(start)
+    if business and start_date is not None and start_date.year not in years:
+        return f"No holiday calendar for {start_date.year} (covers 2016-2027)"
+    try:
+        result = _add_days(start, days, holiday_list, business)
+        if business:
+            if result.year not in years:
+                return f"No holiday calendar for {result.year} (covers 2016-2027)"
+            return f"{result} ({result:%A}) is {days} business days after {start}"
+        return f"{result} ({result:%A}) is {days} calendar days after {start}"
+    except ValueError as e:
+        return f"Error: {e}"

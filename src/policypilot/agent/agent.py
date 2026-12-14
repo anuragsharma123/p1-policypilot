@@ -1,5 +1,6 @@
-"""The PolicyPilot agent: LangChain create_agent with the search tool, the
-system prompt, the default model and the per-run config (recursion limit).
+"""The PolicyPilot agent: LangChain create_agent with its tools (policy search,
+case lookup, day counting), the system prompt, the default model and the
+per-run config (recursion limit).
 """
 
 from dotenv import load_dotenv
@@ -8,7 +9,7 @@ from langchain.agents.structured_output import ToolStrategy
 
 from policypilot.agent.schemas import Prediction
 from policypilot.agent.state import QuestionContext
-from policypilot.agent.tools import get_case, search_policies
+from policypilot.agent.tools import add_days, count_days, get_case, search_policies
 
 DEFAULT_MODEL = "anthropic:claude-haiku-4-5-20251001"
 SYSTEM_PROMPT = """You are Policy Pilot agent. You will answer questions asked based on the documents returned by search_policies. 
@@ -28,14 +29,15 @@ load_dotenv()
 def build_agent(model=DEFAULT_MODEL):
     """Build the PolicyPilot agent: one create_agent call (LangGraph runtime).
 
-    Claude answers with search_policies as its only tool, reads the question's
+    Claude answers with search_policies, get_case, count_days and add_days,
+    reads the question's
     as_of date from QuestionContext, and must return a Prediction; ToolStrategy
     sends a validation error back to the model so it retries instead of the run
     failing. No checkpointer: every question is answered independently.
     """
     return create_agent(
         model=model,
-        tools=[search_policies, get_case],
+        tools=[search_policies, get_case, count_days, add_days],
         system_prompt=SYSTEM_PROMPT,
         context_schema=QuestionContext,
         response_format=ToolStrategy(
