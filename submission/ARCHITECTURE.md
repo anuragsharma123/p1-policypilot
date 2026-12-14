@@ -17,8 +17,7 @@ flowchart TB
         Corpus["Corpus<br/>data/corpus/(document files)"]
         ChangeFeed["ChangeFeed(Events)<br/>changes/release-*/"]
         Registry["Registry<br/>data/registry/dms_export.csv"]
-        CaseDB[("Bank DB <br/>data/db/**<br/> customer , case , dispute")]
-        Calendar["Calendar<br/>data/real/calendar/ (holidays)"]
+        CaseDB[("Bank DB <br/>data/db/**<br/> customer , case , dispute, holidays")]
     end
     
     subgraph Ingest["Ingestion Pipeline (M1)"]
@@ -46,7 +45,7 @@ flowchart TB
     subgraph AgentFlow["Agentic Flow (M3)"]
         Questions["Question + as_of"]
         CreateAgent["create_agent, Haiku/Sonnet"]
-        Tools["search_policies<br>query_cases (planned)<br>business_days (planned)"]
+        Tools["search_policies<br>get_case<br>count_days / add_days<br>query_cases (deferred)"]
         QuoteCheck("Prediction → quote check vs cited version")
         Predictions[/predictions.jsonl/]
     end
@@ -84,8 +83,8 @@ flowchart TB
     Questions --> CreateAgent
     CreateAgent <--> |loop: call tool, get result| Tools   
     Tools       --> |search_policies: in-force chunks| KnowledgeDB
-    Tools       --> |"query_cases (planned) M3b"| CaseDB
-    Tools       --> |"business_days (planned), M3b"| Calendar
+    Tools       --> |"get_case: case, transaction, events (read-only)"| CaseDB
+    Tools       --> |"count_days / add_days: holidays table"| CaseDB
     CreateAgent       --> |final Prediction| QuoteCheck
     QuoteCheck  --> |read the cited version's chunks| KnowledgeDB  
     QuoteCheck  --> Predictions
@@ -117,7 +116,7 @@ DOP-xxx → CPS-SOP-xxx link comes from the CPS-SOP header field Replaces (prese
 
 - <b> As-of search </b> -> Return top 5 in-force chunks closest in meaning to the question. Every version in force on as_of. valid_from <= as_of < valid_to, with a NULL valid_to meaning still in force. It filters by date first, then vector search the text.
 
-- <b> Agent </b> -> The PolicyPilot agent that answers with search_policies as its only tool, reads the question's as_of date from QuestionContext, and must return a Prediction; ToolStrategy sends a validation error back to the model so it retries instead of the run failing. The system prompt contains the instructions that agent needs to follow.
+- <b> Agent </b> -> The PolicyPilot agent that answers with four tools: search_policies (policy text in force on as_of), get_case (one case with its disputed transaction and events, read-only), count_days and add_days (business or calendar days, with the federal holidays from the case DB; the agent never counts days itself). query_cases (free SQL over the case DB) is deferred: no public question needs it. The agent reads the question's as_of date from QuestionContext, and must return a Prediction; ToolStrategy sends a validation error back to the model so it retries instead of the run failing. The system prompt contains the instructions that agent needs to follow.
     - an announced change doesn't apply before its effective date
     - date first, then authority (Law > Policy > Standard > Procedure > WI/JA)
     - when a question names a document, search once more for later memos and bulletins
@@ -136,7 +135,7 @@ DOP-xxx → CPS-SOP-xxx link comes from the CPS-SOP header field Replaces (prese
 
 ### Data Models
 
-Graph DB is still not ready and hence the relationships are the foreign keys show below.
+Relationships are the foreign keys below; links between documents are covered in "Design choices: why not LightRAG".
 
 ```mermaid
 ---
@@ -248,3 +247,30 @@ Every answer depends on which version was in force on the question's as_of date.
 | 03 (2026-11-28) | v3 | 2026-11-28 → open | — |
 
 So Q049 (as of 2026-12-02) cites OB-2026-21 v1, v2 or v3 depending on which releases have been applied, while a question as of 2026-11-23 still gets CPS-SOP-211 v2. See EVAL_REPORT section 2.
+
+### Design choices: why not LightRAG
+
+PolicyPilot is not LightRAG or a GraphRAG system. It is an **agentic RAG with as-of filtering over versioned documents**: the agent decides which tools to call, and every search only sees the versions in force on the question's date.
+
+**What LightRAG does.** An LLM reads every chunk and extracts entities and relationships (e.g. "provisional credit" → *required by* → "Reg E 1005.11"). These are stored as a knowledge graph next to a vector index. Retrieval works on two levels: specific entities and their neighbours, and broad themes. New documents are extracted and merged into the same graph.
+
+**Why that does not fit this problem.** Every question here is "what was the rule **on this date**", and the grader checks the exact `(doc_id, version)` and quote. A merged entity graph has no versions or effective dates, so the rule from 2019 and the rule from 2026 end up as the same node.
+
+| | LightRAG | PolicyPilot |
+|---|---|---|
+| Unit of knowledge | entities and relations | document **versions** with `valid_from` / `valid_to` |
+| Time and versions | none: one merged graph, old and new rules mix | core: as-of filter **before** retrieval |
+| Citation | the passages the answer was built from | exact `(doc_id, version)` + word-for-word quote, checked in code |
+| Ingest | one LLM call per chunk (~8,000 here), non-deterministic | local and deterministic: rebuilds the same DB in ~4 min, no API cost |
+| Changes | extract and merge into the graph | change feed: UPSERT / RETIRE / DELETE with history and a `recon_log` audit trail |
+| Strength | connecting concepts across many documents | compliance answers for a given date |
+
+**Own logic vs off the shelf.** The domain logic is written for this project: format readers, header normalization, registry reconciliation, versions and dates, the change feed, chunking, as-of retrieval, the quote check and the agent tools (case lookup, business-day counting). Generic parts are off the shelf: fastembed with `snowflake-arctic-embed-s` for embeddings, LangChain `create_agent` for the agent loop, SQLite for storage.
+
+**Graph options considered** (links between documents, e.g. a bulletin that overrides a procedure):
+
+| Option | How | Trade-off |
+|---|---|---|
+| A. Rule-based links | find `doc_id` mentions in each version's text and label them (overrides / retires / references / mentions); each edge belongs to a **version**, so the graph is temporal and the as-of filter still applies | chosen; deterministic and free, but only finds explicit `doc_id` mentions |
+| B. LLM entity extraction | an LLM extracts concepts and relations per chunk | finds concepts without ids; ~8,000 calls, non-deterministic, can invent relations |
+| C. LightRAG on top | index the corpus a second time with LightRAG | quick to try; a second index with no versions or dates, so its answers cannot be cited by version |

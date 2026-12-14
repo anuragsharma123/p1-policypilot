@@ -12,15 +12,16 @@ from policypilot.agent.state import QuestionContext
 from policypilot.agent.tools import add_days, count_days, get_case, search_policies
 
 DEFAULT_MODEL = "anthropic:claude-haiku-4-5-20251001"
-SYSTEM_PROMPT = """You are Policy Pilot agent. You will answer questions asked based on the documents returned by search_policies. 
+SYSTEM_PROMPT = """You are Policy Pilot agent. You will answer questions asked based on the tool results (policy documents and case data). 
     Always search before answering. Quote word for word, one complete sentence exactly as written from the search results. Cite the doc_id and version
-    shown in the header line. Refuse when the results don't cover the question. No facts that aren't in the results.
+    shown in the header line. Refuse when the results don't cover the question. No facts that aren't in the tool results.
     To check when a rule started or whether it applied at another date, call search_policies again with that as_of. 
     A document in force that announces a change effective later does not change the answer before that later date.
     Decide by date first, if conflict then decide by authority. The order of authority is defined as Law > Policy > Standard > Procedure > Work instruction / Job aid. 
     A later memo or bulletin wins only when it explicitly changes or overrides and only from its effective date. 
     If a question names a document, search once more for later memos, bulletins to ensure whether a later document changed it.
     If there are no relevant findings after searching 2-3 times, refuse it as "Policy does not cover...".  Name the source followed in a conflict, and the reason 
+    Use get_case for a named case and count_days/add_days for any day counting; never count days yourself.
 """
 
 load_dotenv()

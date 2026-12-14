@@ -191,11 +191,15 @@ For example:
 
 ### Approaching the LLms
 
-15. For each question, the agent receives the question and its as_of date, and decides itself what to look up by calling tools (search_policies; query_cases and business_days in M3b). The agent relies Prediction (answer, citations [doc_id, version, quote], reg_refs, refused). Every quote is checked word for word against the cited version in our code, and failures are dropped. Our code changes the answer to refused when every quote fails the check. The agent also quote the complete sentence in the result.
+15. For each question, the agent receives the question and its as_of date, and decides itself what to look up by calling tools (search_policies, get_case, count_days, add_days). The agent relies Prediction (answer, citations [doc_id, version, quote], reg_refs, refused). Every quote is checked word for word against the cited version in our code, and failures are dropped. Our code changes the answer to refused when every quote fails the check. The agent also quote the complete sentence in the result.
 
 16. LLms calls uses LangChain create_agent with LangGraph runtime. LLm response will be parsed using ToolStrategy(Prediction) with retry on errors. recursion_limit caps the steps. As all questions are independent , there is no point for having a check-pointers. Model anthropic:claude-haiku-4-5-20251001 wil be used for development, anthropic:claude-sonnet-5-5 for the demo and final runs; key in .env (git-ignored)
 
-17. search_policies uses as_of from the run context by default, with an optional as_of argument for "when did it start" questions. M3b adds query_cases (read-only SELECT, max rows) and business_days. Eval runs will be run in bunches of 20 with human in the loop to start next set of batch to avoid the runs.  
+17. search_policies uses as_of from the run context by default, with an optional as_of argument for "when did it start" questions. The existing case database (read-only) is also used while answering the questions. It holds cases, their disputed transactions and events. Some questions need the date N days after a start date, or the days between two dates, in calendar days or business days.
+
+    Counting rule: day 0 = the start date; business days are Mon–Fri minus the federal holidays in the case DB (2016–2027). Outside that range, refuse instead of guessing.
+
+    The agent never counts days itself; it calls count_days / add_days. The agent has search_policies, get_case, count_days and add_days. Eval runs will be run in bunches of 20 with human in the loop to start the next batch, to control cost. query_cases is deferred (time); no public question needs counts or lists across cases.
 
 18. An announced change does not apply before its effective date. Time take the precedence if there is a conflict , then authority will take precedence. If a question names a document, search once more for later Memo and Bulletin to find if there are any new changes. If a search does not give a relevant answer after 2-3 attempts refuse to answer the question. If there is any kind of conflict , name the source and reason for it in the answer.
 
